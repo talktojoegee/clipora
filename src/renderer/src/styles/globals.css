@@ -1,0 +1,185 @@
+@import 'tailwindcss';
+
+:root {
+  --background: #0b0b0f;
+  --background-secondary: #12121a;
+  --sidebar: #101018;
+  --panel: #181824;
+  --primary: #ec6028;
+  --primary-secondary: #f08a54;
+  --text: #f5f5fa;
+  --text-secondary: #a3a3b5;
+  --border: #29293a;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --radius: 12px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-background-secondary: var(--background-secondary);
+  --color-sidebar: var(--sidebar);
+  --color-panel: var(--panel);
+  --color-primary: var(--primary);
+  --color-primary-secondary: var(--primary-secondary);
+  --color-foreground: var(--text);
+  --color-muted: var(--text-secondary);
+  --color-border: var(--border);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--error);
+  --font-sans: var(--font-sans);
+  --radius-lg: var(--radius);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary-secondary);
+  outline-offset: 2px;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+textarea,
+select,
+.select-field,
+.liquid-field {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  background-color: rgba(8, 12, 22, 0.92);
+  transition:
+    border-color 200ms ease,
+    box-shadow 240ms ease,
+    background-color 200ms ease;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus,
+textarea:focus,
+select:focus,
+.select-field:focus,
+.liquid-field:focus-within {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow:
+    0 10px 28px color-mix(in srgb, var(--primary) 16%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.liquid-field input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+.liquid-field textarea {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.liquid-field input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus,
+.liquid-field textarea:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+.liquid-invalid,
+input[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: #f07167;
+  box-shadow: 0 0 0 4px color-mix(in srgb, #ef4444 18%, transparent);
+}
+
+.liquid-hint {
+  margin-top: 8px;
+  color: #ffc2b3;
+  font-size: 12px;
+  line-height: 1.4;
+  animation: liquid-in 220ms ease;
+}
+
+.liquid-action {
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--primary) 32%, transparent);
+  transition:
+    transform 180ms ease,
+    filter 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.liquid-action:hover {
+  filter: brightness(1.06);
+}
+
+.liquid-action:active {
+  transform: scale(0.985);
+}
+
+@keyframes liquid-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a2a36;
+  border: 2px solid transparent;
+  border-radius: 99px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

@@ -1,0 +1,33 @@
+appId: com.clipora.desktop
+productName: Clipora
+copyright: Copyright © Clipora
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+asar: true
+mac:
+  category: public.app-category.video
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  darkModeSupport: true
+dmg:
+  title: Clipora
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - arm64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Clipora
+linux:
+  target:
+    - AppImage
+  category: Video

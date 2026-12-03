@@ -1,0 +1,750 @@
+import { Check, Crosshair, Loader2, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { RevealInFolderButton } from '@renderer/components/RevealInFolderButton'
+import { SelectMenu } from '@renderer/components/SelectMenu'
+import { useCloseOnOutside } from '@renderer/components/use-close-on-outside'
+import { youtubeVideoId } from '@renderer/data/thumbnail-design'
+import { formatStamp, parseStamp } from '@renderer/lib/time'
+import { CutBatchAccordion, rankedNuggets, type MineResultView } from '@renderer/pages/mine/MineResults'
+import { PreviewBar } from '@renderer/pages/mine/PreviewBar'
+import { AccountError } from '@renderer/services/account-api'
+import { ensureLocalClip, listLocalBatches, persistCutBatch, prepareLocalClip, removeLocalClip, type LocalCutBatch } from '@renderer/services/cut-library'
+import { listCuts, readCut, removeClip, removeCut, startCut, type CutJob } from '@renderer/services/cuts-api'
+import { chooseLocalVideos } from '@renderer/services/import-videos'
+import { batchFolderPath } from '@renderer/services/reveal-in-folder'
+import { exportTranscriptPdf } from '@renderer/services/transcript-pdf'
+import { useAccountStore } from '@renderer/stores/account-store'
+import { useBrandStore } from '@renderer/stores/brand-store'
+import { useEditorStore } from '@renderer/stores/editor-store'
+import {
+  categories,
+  creditLabel,
+  durationChoices,
+  durationLabel,
+  useMineStore,
+  type MineSource,
+  type Nugget,
+} from '@renderer/stores/mine-store'
+
+function rememberNuggets(job: CutJob, local?: LocalCutBatch | null): void {
+  useMineStore.setState({ nuggets: rankedNuggets(job, local) })
+}
+
+function scannedLabel(ms: number): string {
+  const total = Math.round(ms / 60_000)
+  const hours = Math.floor(total / 60)
+  const minutes = total % 60
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
+}
+
+export function MineWorkspace(): ReactElement {
+  const navigate = useNavigate()
+  const urlRef = useRef<HTMLInputElement>(null)
+  const source = useMineStore((state) => state.source)
+  const sourceMode = useMineStore((state) => state.sourceMode)
+  const category = useMineStore((state) => state.category)
+  const clipCount = useMineStore((state) => state.clipCount)
+  const minSec = useMineStore((state) => state.minSec)
+  const maxSec = useMineStore((state) => state.maxSec)
+  const linkDraft = useMineStore((state) => state.linkDraft)
+  const inspection = useMineStore((state) => state.inspection)
+  const notice = useMineStore((state) => state.notice)
+  const setClipCount = useMineStore((state) => state.setClipCount)
+  const setMinSec = useMineStore((state) => state.setMinSec)
+  const setMaxSec = useMineStore((state) => state.setMaxSec)
+  const setCategory = useMineStore((state) => state.setCategory)
+  const setSourceMode = useMineStore((state) => state.setSourceMode)
+  const setLinkDraft = useMineStore((state) => state.setLinkDraft)
+  const setInspection = useMineStore((state) => state.setInspection)
+  const rangeStartMs = useMineStore((state) => state.rangeStartMs)
+  const rangeEndMs = useMineStore((state) => state.rangeEndMs)
+  const skipIntro = useMineStore((state) => state.skipIntro)
+  const setRangeStart = useMineStore((state) => state.setRangeStart)
+  const setRangeEnd = useMineStore((state) => state.setRangeEnd)
+  const setSkipIntro = useMineStore((state) => state.setSkipIntro)
+  const setStoreNotice = useMineStore((state) => state.setNotice)
+  const rememberSource = useMineStore((state) => state.rememberSource)
+  const token = useAccountStore((state) => state.token)
+  const profile = useAccountStore((state) => state.profile)
+  const [jobs, setJobs] = useState<CutJob[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [rangeOpen, setRangeOpen] = useState(false)
+  const rangeRoot = useCloseOnOutside(rangeOpen, () => setRangeOpen(false))
+  const [playerOpen, setPlayerOpen] = useState(true)
+  const [tab, setTab] = useState<'active' | 'history'>('active')
+  const [fieldError, setFieldError] = useState<string | null>(null)
+  const [resultView, setResultView] = useState<MineResultView>('Clips')
+  const [localBatches, setLocalBatches] = useState<Record<string, LocalCutBatch>>({})
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const [exportingId, setExportingId] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [openingKey, setOpeningKey] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Nugget | null>(null)
+  const [revealPath, setRevealPath] = useState<string | null>(null)
+  const brand = useBrandStore((state) => state.brand)
+
+  function setNotice(message: string | null, path: string | null = null): void {
+    setStoreNotice(message)
+    setRevealPath(path)
+  }
+  const activeJob = jobs.find((job) => job.id === activeId) ?? null
+  const previewId = sourceMode === 'url' ? youtubeVideoId(linkDraft) : null
+  const visibleJobs = tab === 'active'
+    ? jobs.filter((job) => job.status === 'queued' || job.status === 'processing' || job.id === activeId)
+    : jobs
+
+  useEffect(() => {
+    if (maxSec < minSec) setMaxSec(minSec)
+  }, [maxSec, minSec, setMaxSec])
+  const durationMs = sourceMode === 'file' ? source?.durationMs ?? null : inspection?.durationMs ?? null
+  const cost = sourceMode === 'url' && linkDraft.trim() ? 1 : 0
+
+  useEffect(() => {
+    const map: Record<string, LocalCutBatch> = {}
+    for (const batch of listLocalBatches()) map[batch.id] = batch
+    setLocalBatches(map)
+  }, [])
+
+  useEffect(() => {
+    if (!token) return
+    let gone = false
+    void listCuts()
+      .then((next) => {
+        if (gone) return
+        setJobs(next)
+        setActiveId((current) => current ?? next[0]?.id ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      gone = true
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (!previewId) return
+    const desktop = window.clipora
+    if (!desktop) return
+    const url = linkDraft.trim()
+    if (useMineStore.getState().inspection?.id === previewId) return
+    const timer = window.setTimeout(() => {
+      void desktop.media.inspectUrl({ url }).then((result) => {
+        if (!result.ok || useMineStore.getState().linkDraft.trim() !== url) return
+        setInspection(result.data)
+        setPlayerOpen(true)
+      })
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [linkDraft, previewId, setInspection])
+
+  useEffect(() => {
+    if (!token || !activeJob || (activeJob.status !== 'queued' && activeJob.status !== 'processing')) return
+    const jobId = activeJob.id
+    const timer = window.setInterval(() => {
+      void readCut(jobId)
+        .then(async (job) => {
+          setJobs((current) => current.map((item) => (item.id === job.id ? job : item)))
+          if (job.status !== 'completed') return
+          setLocalBatches((current) => {
+            rememberNuggets(job, current[job.id])
+            return current
+          })
+          if (window.clipora?.media.saveRemote) {
+            setLocalBatches((current) => {
+              if (current[job.id]) return current
+              void persistCutBatch(job)
+                .then((batch) => {
+                  setLocalBatches((latest) => ({ ...latest, [job.id]: batch }))
+                  setNotice('Batch saved on this Mac.', batchFolderPath(batch))
+                })
+                .catch(() => undefined)
+              return current
+            })
+          }
+        })
+        .catch(() => undefined)
+    }, 10_000)
+    return () => window.clearInterval(timer)
+  }, [activeJob?.id, activeJob?.status, token])
+
+  async function scan(): Promise<void> {
+    const desktop = window.clipora
+    if (!desktop) {
+      setNotice('Scan a link from the Clipora desktop window.')
+      return
+    }
+    if (!linkDraft.trim()) {
+      setFieldError('Paste a video link to begin.')
+      urlRef.current?.focus()
+      return
+    }
+    setFieldError(null)
+    setScanning(true)
+    setNotice(null)
+    try {
+      const result = await desktop.media.inspectUrl({ url: linkDraft.trim() })
+      if (!result.ok) {
+        setInspection(null)
+        setNotice(result.error.message)
+        return
+      }
+      setInspection(result.data)
+    } finally {
+      setScanning(false)
+    }
+  }
+
+  async function choose(): Promise<void> {
+    if (!window.clipora) {
+      setNotice('Choose the video from the Clipora desktop window.')
+      return
+    }
+    setBusy(true)
+    try {
+      const files = await chooseLocalVideos()
+      const file = files?.[0]
+      if (!file || file.durationMs == null) return
+      const next: MineSource = {
+        id: file.id,
+        name: file.name,
+        path: file.path,
+        url: file.url,
+        durationMs: file.durationMs,
+        peaks: file.peaks,
+      }
+      rememberSource(next)
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'The video could not be opened.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openRange(): void {
+    setRangeOpen((open) => !open)
+    if (sourceMode === 'url' && !inspection && linkDraft.trim()) void scan()
+  }
+
+  async function onMine(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (sourceMode === 'file') {
+      setFieldError(null)
+      setNotice('A file on this Mac cannot be cut from here. Paste a video link. A public file link works when it stays reachable for the whole cut.')
+      return
+    }
+    if (!linkDraft.trim()) {
+      setFieldError('Paste a video link to begin.')
+      urlRef.current?.focus()
+      return
+    }
+    if (!token) {
+      setFieldError(null)
+      setNotice('Sign in to start a cut. The credit comes from your account.')
+      navigate('/account?return=/')
+      return
+    }
+    setFieldError(null)
+    setBusy(true)
+    setNotice(null)
+    try {
+      const job = await startCut({
+        sourceUrl: linkDraft.trim(),
+        sourceName: inspection?.title || 'Video link',
+        category,
+        durationMs: inspection?.durationMs ?? null,
+        rangeStartMs,
+        rangeEndMs,
+        skipIntro,
+        maxShorts: Math.min(12, Math.max(1, clipCount)),
+        maxSec,
+      })
+      setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)])
+      setActiveId(job.id)
+      setTab('active')
+      setNotice(job.stepMessage)
+      if (profile && typeof job.balance === 'number') {
+        useAccountStore.getState().setProfile({ ...profile, creditBalance: job.balance })
+      }
+    } catch (cause) {
+      setNotice(cause instanceof AccountError || cause instanceof Error ? cause.message : 'The cut could not be started. Nothing was charged.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function openNugget(nugget: Nugget, intent: 'studio' | 'quotes' = 'studio', preferred: 'quote' | 'summary' = 'quote'): Promise<void> {
+    if (openingKey) return
+    const key = `${nugget.id}:${intent}`
+    const openingLabel = intent === 'quotes' ? 'Opening Quotes in Studio…' : 'Opening Studio…'
+    setOpeningKey(key)
+    setNotice(openingLabel)
+    // Let the loading UI paint before prepare/download work blocks the main thread.
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => window.setTimeout(resolve, 40))
+    })
+
+    try {
+      const job = jobs.find((item) => item.id === nugget.jobId) ?? null
+      let localPath = nugget.localVideoPath ?? localBatches[nugget.jobId ?? '']?.clips.find((clip) => clip.id === nugget.id)?.videoPath ?? null
+      const words = {
+        quote: nugget.quote ?? '',
+        summary: nugget.summary ?? '',
+        transcript: nugget.transcript ?? '',
+      }
+      const primary = preferred === 'summary' ? words.summary.trim() : words.quote.trim()
+      const fallback = preferred === 'summary' ? words.quote.trim() : words.summary.trim()
+      const quoteText = primary || fallback
+      const quoteSeed = intent === 'quotes' && quoteText
+        ? { text: quoteText, source: (primary ? preferred : preferred === 'summary' ? 'quote' : 'summary') as 'quote' | 'summary' }
+        : null
+      if (intent === 'quotes' && !quoteText) {
+        setNotice('This cut has no quote or summary yet. Wait for the cut to finish, then try again.')
+        return
+      }
+
+      if ((!localPath || !window.clipora) && job?.status === 'completed' && window.clipora?.media.saveRemote) {
+        setNotice('Downloading this cut to this Mac…')
+        const ensured = await ensureLocalClip(job, nugget.id, (note) => setNotice(note))
+        setLocalBatches((current) => ({ ...current, [job.id]: ensured.batch }))
+        localPath = ensured.videoPath
+      }
+
+      if (localPath && window.clipora) {
+        setNotice(openingLabel)
+        const prepared = await prepareLocalClip(localPath)
+        const durationMs = prepared.durationMs ?? Math.max(1000, nugget.endMs - nugget.startMs)
+        useEditorStore.getState().loadRange(
+          {
+            assetId: prepared.id,
+            name: nugget.title || prepared.name,
+            url: prepared.url,
+            durationMs,
+            peaks: prepared.peaks,
+            sourceStartMs: 0,
+          },
+          '/',
+          words,
+          { openQuotes: intent === 'quotes', quoteSeed },
+        )
+        navigate('/studio')
+        return
+      }
+
+      if (!nugget.playable || !source) {
+        setNotice(window.clipora
+          ? 'This cut is not ready to open in Studio yet.'
+          : 'Open Clipora on this Mac to edit this cut in Studio.')
+        return
+      }
+      setNotice(openingLabel)
+      useEditorStore.getState().loadRange(
+        {
+          assetId: source.id,
+          name: nugget.title,
+          url: source.url,
+          durationMs: nugget.endMs - nugget.startMs,
+          peaks: source.peaks,
+          sourceStartMs: nugget.startMs,
+        },
+        '/',
+        words,
+        { openQuotes: intent === 'quotes', quoteSeed },
+      )
+      navigate('/studio')
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'This cut could not be opened in Studio.')
+    } finally {
+      setOpeningKey(null)
+    }
+  }
+
+  async function saveBatch(job: CutJob): Promise<void> {
+    setSavingId(job.id)
+    setNotice(null)
+    try {
+      const batch = await persistCutBatch(job, (note) => setNotice(note))
+      setLocalBatches((current) => ({ ...current, [job.id]: batch }))
+      rememberNuggets(job, batch)
+      setNotice('Batch saved on this Mac.', batchFolderPath(batch))
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'This batch could not be saved on this Mac.')
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function exportPdf(job: CutJob): Promise<void> {
+    setExportingId(job.id)
+    setNotice(null)
+    try {
+      const result = await exportTranscriptPdf(job, brand)
+      if (result.status === 'canceled') {
+        setNotice('Transcript export canceled.')
+        return
+      }
+      if (result.status === 'saved') {
+        setNotice('Transcript PDF saved.', result.location ?? null)
+      }
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'The transcript PDF could not be exported.')
+    } finally {
+      setExportingId(null)
+    }
+  }
+
+  async function confirmDeleteNugget(): Promise<void> {
+    const nugget = pendingDelete
+    const jobId = nugget?.jobId
+    if (!nugget || !jobId) {
+      setPendingDelete(null)
+      setNotice('This clip could not be deleted.')
+      return
+    }
+    setDeletingId(nugget.id)
+    setNotice(null)
+    try {
+      const result = await removeClip(jobId, nugget.id)
+      const local = await removeLocalClip(jobId, nugget.id)
+      setJobs((current) => current.map((job) => (job.id === jobId ? result.cut : job)))
+      setLocalBatches((current) => {
+        const next = { ...current }
+        if (local) next[jobId] = local
+        else delete next[jobId]
+        return next
+      })
+      rememberNuggets(result.cut, local)
+      setNotice(`“${nugget.title}” was deleted.`)
+      setPendingDelete(null)
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'This clip could not be deleted.')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col px-8 py-8">
+      <header className="text-center">
+        <h1 className="text-3xl font-semibold tracking-tight">Start the cut</h1>
+        <p className="mt-2 text-sm text-[#8b93a7]">Paste a video link. Clipora cuts it and brings the finished pieces back here.</p>
+      </header>
+
+      <form noValidate className="mt-6 rounded-2xl border border-white/8 bg-[#101624] p-5" onSubmit={(event) => void onMine(event)}>
+        <div className="mb-4 flex justify-center">
+          <div className="flex rounded-full bg-[#0c1220] p-1 text-xs font-semibold">
+            <button
+              type="button"
+              className={sourceMode === 'url' ? 'rounded-full bg-primary px-4 py-1 text-white' : 'rounded-full px-4 py-1 text-[#9aa3b8]'}
+              onClick={() => setSourceMode('url')}
+            >
+              URL
+            </button>
+            <button
+              type="button"
+              className={sourceMode === 'file' ? 'rounded-full bg-primary px-4 py-1 text-white' : 'rounded-full px-4 py-1 text-[#9aa3b8]'}
+              onClick={() => setSourceMode('file')}
+            >
+              LOCAL FILE
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-3">
+          <div ref={rangeRoot} className="relative">
+            <span className="mb-1 block text-[10px] tracking-[0.14em] text-[#8b93a7]">CONTENT SOURCE</span>
+            {sourceMode === 'url' ? (
+              <span className={`liquid-field flex h-11 items-center pr-1 ${fieldError ? 'liquid-invalid' : ''}`}>
+                <input
+                  ref={urlRef}
+                  type="text"
+                  value={linkDraft}
+                  aria-label="Content source"
+                  aria-invalid={fieldError ? true : undefined}
+                  placeholder="https://www.youtube.com/watch?v="
+                  className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm outline-none"
+                  onChange={(event) => {
+                    setLinkDraft(event.target.value)
+                    setFieldError(null)
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Scan range"
+                  aria-expanded={rangeOpen}
+                  className="grid size-8 place-items-center rounded-full border border-white/10 text-[#c5ccda] hover:bg-white/8 hover:text-white"
+                  onClick={openRange}
+                >
+                  <Crosshair className="size-3.5" />
+                </button>
+              </span>
+            ) : (
+              <span className={`liquid-field flex h-11 items-center pr-1 ${fieldError ? 'liquid-invalid' : ''}`}>
+                <button type="button" className="h-full min-w-0 flex-1 truncate px-3 text-left text-sm text-[#d5dbea]" onClick={() => void choose()}>
+                  {busy ? 'Opening…' : (source?.name ?? 'Choose a video on this Mac')}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Scan range"
+                  aria-expanded={rangeOpen}
+                  className="grid size-8 place-items-center rounded-full border border-white/10 text-[#c5ccda] hover:bg-white/8"
+                  onClick={() => setRangeOpen((open) => !open)}
+                >
+                  <Crosshair className="size-3.5" />
+                </button>
+              </span>
+            )}
+            {rangeOpen ? (
+              <div className="absolute top-full left-0 z-30 mt-2 w-72 rounded-xl border border-white/10 bg-[#141b2c] p-3 shadow-2xl">
+                <p className="text-[10px] tracking-[0.14em] text-[#8b93a7]">SCAN RANGE (OPTIONAL)</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <StampField label="START TIME" value={rangeStartMs} onCommit={setRangeStart} />
+                  <StampField label="END TIME" value={rangeEndMs} onCommit={setRangeEnd} />
+                </div>
+                <label className="mt-3 flex items-start gap-2 text-[11px] leading-4 text-[#d5dbea]">
+                  <input type="checkbox" className="mt-0.5 accent-primary" checked={skipIntro} onChange={(event) => setSkipIntro(event.target.checked)} />
+                  EXCLUDE FIRST 10 MINUTES (SKIP INTRO/COUNTDOWNS)
+                </label>
+              </div>
+            ) : null}
+            {fieldError ? <p role="alert" className="liquid-hint">{fieldError}</p> : null}
+            {playerOpen && (previewId || (sourceMode === 'file' && source?.url)) ? (
+              <div className="mt-3">
+                {durationMs ? (
+                  <PreviewBar
+                    layout="inline"
+                    durationMs={durationMs}
+                    mediaUrl={sourceMode === 'file' ? source?.url ?? null : null}
+                    youtubeId={sourceMode === 'url' ? previewId : null}
+                    onUseStart={(ms) => {
+                      setRangeStart(ms)
+                      setRangeOpen(true)
+                    }}
+                    onHide={() => setPlayerOpen(false)}
+                  />
+                ) : previewId ? (
+                  <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
+                    <iframe
+                      key={previewId}
+                      title={inspection?.title || 'Video preview'}
+                      className="aspect-video w-full"
+                      src={`https://www.youtube-nocookie.com/embed/${previewId}?rel=0&playsinline=1`}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allowFullScreen
+                    />
+                    <p className="border-t border-white/10 bg-[#171d2e] px-4 py-2 text-center text-[11px] text-[#8b93a7]">Play the video here. Scan the link to unlock the scrubber and cut range controls.</p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <MenuField
+            label="CATEGORY"
+            value={category}
+            options={[...categories]}
+            onChange={(value) => setCategory(value as (typeof categories)[number])}
+          />
+          <MenuField label="MIN DURATION" value={durationLabel(minSec)} options={durationChoices.map((choice) => choice.label)} onChange={(label) => {
+            const choice = durationChoices.find((item) => item.label === label)
+            if (choice) setMinSec(choice.sec)
+          }} />
+          <MenuField label="MAX DURATION" value={durationLabel(maxSec)} options={durationChoices.filter((choice) => choice.sec >= minSec).map((choice) => choice.label)} onChange={(label) => {
+            const choice = durationChoices.find((item) => item.label === label)
+            if (choice) setMaxSec(choice.sec)
+          }} />
+          <label className="block">
+            <span className="mb-1 block text-[10px] tracking-[0.14em] text-[#8b93a7]">CUTS</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              value={clipCount}
+              aria-label="How many cuts"
+              className="h-11 w-full px-3 text-sm outline-none"
+              onChange={(event) => setClipCount(Math.min(12, Math.max(1, Number(event.target.value) || 1)))}
+            />
+          </label>
+          </div>
+        </div>
+
+        <div className="mt-4 flex min-h-8 items-center justify-between text-xs">
+          <p className="text-[#9aa3b8]">
+            {scanning ? (
+              'Inspecting media parameters · Checking YouTube captions & video length'
+            ) : sourceMode === 'file' && source ? (
+              <span className="text-[#3dd68c]">Local file · Scanned: {scannedLabel(source.durationMs)}</span>
+            ) : inspection ? (
+              <span className="inline-flex items-center gap-3">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#3dd68c]">
+                  <Check className="size-3.5" />
+                  {inspection.captions ? 'CAPTIONS AVAILABLE' : 'NO CAPTIONS LISTED'}
+                </span>
+                <span>Scanned: {scannedLabel(inspection.durationMs)}</span>
+                <span>YouTube Transcript Analysis</span>
+              </span>
+            ) : (
+              'Scan a link to read its length and captions, or choose a local file.'
+            )}
+          </p>
+          <p className="font-semibold text-primary">Cost: {creditLabel(cost)}</p>
+        </div>
+
+        {notice || revealPath ? (
+          <div className="mt-3 space-y-2">
+            {notice ? <p className="text-sm text-primary">{notice}</p> : null}
+            {revealPath ? <RevealInFolderButton path={revealPath} className="w-fit" /> : null}
+          </div>
+        ) : null}
+
+        <button type="submit" disabled={busy} className="liquid-action mt-4 flex h-12 w-full items-center justify-center gap-2 text-sm font-semibold text-white disabled:opacity-60">
+          <Sparkles className="size-4" />
+          {busy ? 'Starting the cut…' : `Start the cut (${creditLabel(cost)})`}
+        </button>
+      </form>
+
+      <div className="mt-5 flex items-center justify-between">
+        <div className="flex gap-2 text-sm">
+          <button type="button" className={tab === 'active' ? 'rounded-full bg-white/10 px-3 py-1.5' : 'px-3 py-1.5 text-[#8b93a7]'} onClick={() => setTab('active')}>
+            Active
+          </button>
+          <button type="button" className={tab === 'history' ? 'rounded-full bg-white/10 px-3 py-1.5' : 'px-3 py-1.5 text-[#8b93a7]'} onClick={() => setTab('history')}>
+            History
+          </button>
+        </div>
+        <span className="rounded-lg border border-white/10 px-3 py-1.5 text-xs text-[#c5ccda]">Highest Ranked</span>
+      </div>
+
+      <section className="relative mt-3 min-h-56 rounded-2xl border border-white/8 bg-[#0c1220] p-4 pb-28">
+        {openingKey ? (
+          <div className="absolute inset-0 z-20 grid place-items-center rounded-2xl bg-[#0c1220]/82 backdrop-blur-[2px]">
+            <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#141b2c] px-5 py-4 text-sm text-[#e8eefc] shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
+              <Loader2 className="size-5 animate-spin text-primary" />
+              <div>
+                <p className="font-medium">{openingKey.endsWith(':quotes') ? 'Opening Quotes in Studio' : 'Opening Studio'}</p>
+                <p className="mt-1 text-xs text-[#9aa3b8]">{notice && notice !== 'Opening Studio…' && notice !== 'Opening Quotes in Studio…' ? notice : 'Preparing this cut…'}</p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        <CutBatchAccordion
+          jobs={visibleJobs}
+          expandedId={activeId}
+          onExpand={(id) => {
+            setActiveId(id)
+            if (id) {
+              const job = jobs.find((item) => item.id === id)
+              if (job) rememberNuggets(job, localBatches[id])
+            }
+          }}
+          resultView={resultView}
+          onView={setResultView}
+          mediaUrl={sourceMode === 'file' ? source?.url ?? null : null}
+          onOpen={(nugget) => void openNugget(nugget, 'studio')}
+          onQuote={(nugget, source) => void openNugget(nugget, 'quotes', source)}
+          onDeleteClip={(nugget) => setPendingDelete(nugget)}
+          onSaveBatch={(job) => void saveBatch(job)}
+          onExportPdf={(job) => void exportPdf(job)}
+          onRemove={(job) => {
+            void removeCut(job.id)
+              .then(() => {
+                setJobs((current) => current.filter((item) => item.id !== job.id))
+                if (activeId === job.id) setActiveId(null)
+              })
+              .catch((cause: unknown) => setNotice(cause instanceof Error ? cause.message : 'This cut could not be removed.'))
+          }}
+          localBatches={localBatches}
+          savingId={savingId}
+          exportingId={exportingId}
+          deletingId={deletingId}
+          openingKey={openingKey}
+        />
+      </section>
+
+      {pendingDelete ? (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-6"
+          role="presentation"
+          onClick={() => {
+            if (deletingId == null) setPendingDelete(null)
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-clip-title"
+            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#121826] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="delete-clip-title" className="text-base font-semibold text-white">Delete this clip?</h2>
+            <p className="mt-3 text-sm leading-6 text-[#c5ccda]">
+              Are you sure you want to delete “{pendingDelete.title}”? This removes it completely from Clipora and from this Mac. You can’t undo this.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingId != null}
+                className="h-10 rounded-full border border-white/10 px-4 text-sm text-[#c5ccda] hover:bg-white/6 disabled:opacity-50"
+                onClick={() => setPendingDelete(null)}
+              >
+                No, keep it
+              </button>
+              <button
+                type="button"
+                disabled={deletingId != null}
+                className="h-10 rounded-full bg-[#c2410c] px-4 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50"
+                onClick={() => void confirmDeleteNugget()}
+              >
+                {deletingId ? 'Deleting…' : 'Yes, delete'}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function StampField({ label, value, onCommit }: { label: string; value: number; onCommit: (ms: number) => void }): ReactElement {
+  const [draft, setDraft] = useState(formatStamp(value))
+  useEffect(() => setDraft(formatStamp(value)), [value])
+  return (
+    <label className="block">
+      <span className="text-[10px] tracking-[0.14em] text-[#8b93a7]">{label}</span>
+      <input
+        value={draft}
+        inputMode="numeric"
+        className="mt-1 h-8 w-full rounded-lg border border-white/10 bg-[#0c1220] px-2 text-sm outline-none"
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          const parsed = parseStamp(draft)
+          if (parsed == null) {
+            setDraft(formatStamp(value))
+            return
+          }
+          onCommit(parsed)
+        }}
+      />
+    </label>
+  )
+}
+
+function MenuField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: string[]
+  onChange: (value: string) => void
+}): ReactElement {
+  return (
+    <div>
+      <p className="mb-1 text-[10px] tracking-[0.14em] text-[#8b93a7]">{label}</p>
+      <SelectMenu label={label} value={value} options={options} onChange={onChange} className="liquid-field h-11 w-full px-3 text-sm" />
+    </div>
+  )
+}
