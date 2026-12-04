@@ -417,8 +417,8 @@ export function MineSettingsPage(): ReactElement {
           Send test notification
         </button>
         <p className="mt-2 text-xs leading-5 text-[#8b93a7]">
-          Shows an in-app alert at the bottom right. macOS Notification Center also needs a signed Clipora build and permission under System
-          Settings → Notifications.
+          Shows an in-app alert at the bottom right. System notifications also need OS permission (macOS: System Settings → Notifications; Windows: Settings →
+          System → Notifications). A signed build is recommended for reliable OS alerts.
         </p>
       </MineCard>
     </div>
