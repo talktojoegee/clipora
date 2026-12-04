@@ -11,15 +11,20 @@ import { MineSettingsPage } from '@renderer/pages/mine/MineSettingsPage'
 import { MineShell } from '@renderer/pages/mine/MineShell'
 import { MineWorkspace } from '@renderer/pages/mine/MineWorkspace'
 import { ObsPage } from '@renderer/pages/mine/ObsPage'
-import { placePreparedMedia } from '@renderer/services/import-videos'
+import { desktopNotify } from '@renderer/services/desktop-notify'
+import { durationFromElement, placePreparedMedia } from '@renderer/services/import-videos'
 import { ProfilePage } from '@renderer/pages/mine/ProfilePage'
 import { SubscriptionPage } from '@renderer/pages/mine/SubscriptionPage'
 import { TutorialPage } from '@renderer/pages/mine/TutorialPage'
 import { ProjectsPage } from '@renderer/pages/projects/ProjectsPage'
 import { WelcomeScreen } from '@renderer/pages/welcome/WelcomeScreen'
 import { keepSession } from '@renderer/services/account-api'
+import { startScheduleRunner } from '@renderer/services/schedule-runner'
 import { useAccountStore } from '@renderer/stores/account-store'
+import { useMineStore } from '@renderer/stores/mine-store'
 import { useTabHistory } from '@renderer/stores/tab-history'
+
+const maxAutoMineMs = 5 * 3_600_000 + 59 * 60_000
 
 
 interface BoundaryState {
@@ -65,20 +70,52 @@ function AppFrame(): ReactNode {
   const token = useAccountStore((state) => state.token)
   const refreshToken = useAccountStore((state) => state.refreshToken)
   const [sessionReady, setSessionReady] = useState(() => Boolean(useAccountStore.getState().token) || !useAccountStore.getState().refreshToken)
+  useEffect(() => startScheduleRunner(), [])
   useEffect(() => {
     const api = window.clipora
-    if (!api || !token) return
+    if (!api) return
     return api.obs.onRecordingStopped((event) => {
       void (async () => {
+        const prefsResult = await api.preferences.get()
+        if (!prefsResult.ok || !prefsResult.data.watchRecordings) return
+        const prefs = prefsResult.data
         const prepared = await api.media.prepare({ paths: [event.path] })
         if (!prepared.ok) return
         const file = prepared.data[0]
         if (!file) return
-        await placePreparedMedia(file)
-        navigate('/studio')
+        const durationMs = file.durationMs ?? (await durationFromElement(file.url))
+        const mine = useMineStore.getState()
+        mine.setCategory('Auto-Detect')
+        mine.setMinSec(prefs.recordingMinSec)
+        mine.setMaxSec(prefs.recordingMaxSec)
+        mine.setClipCount(prefs.defaultClipCount)
+        mine.setLanguage(prefs.language)
+        mine.rememberSource({
+          id: file.id,
+          name: file.name,
+          path: file.path,
+          url: file.url,
+          durationMs,
+          peaks: file.peaks,
+        })
+        navigate('/')
+        await placePreparedMedia({ ...file, durationMs })
+        await desktopNotify('Recording ready', `${file.name} is open in Clipora.`)
+        if (prefs.recordingReadyAction === 'auto-mine') {
+          if (durationMs > maxAutoMineMs) {
+            mine.setNotice('That recording is longer than 5:59:00, so automatic Mine did not start.')
+          } else {
+            await desktopNotify('Preparing clips', 'Clipora is loading this recording for clipping.')
+            mine.mine('nuggets')
+            await desktopNotify('Ready to cut', 'Clips are ready. Start cutting from Home.')
+          }
+        } else {
+          mine.setNotice('Recording ready on Home. Press Mine when you want clips.')
+          await desktopNotify('Ready to cut', 'Recording is open. Press Mine when you want to start cutting.')
+        }
       })()
     })
-  }, [navigate, token])
+  }, [navigate])
   useEffect(() => {
     if (!refreshToken) {
       setSessionReady(true)

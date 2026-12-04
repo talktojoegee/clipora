@@ -43,6 +43,10 @@ Project folders live in `~/Documents/Clipora/Projects/<id>/` with `project.json`
 - Python sidecar status is `not-configured` unless `CLIPORA_PYTHON` is set, and even then it is not launched.
 - OBS status is `not-connected`.
 
+## Social publishing
+
+Connected accounts use OAuth (loopback `127.0.0.1` callback). Access tokens are encrypted with `safeStorage` and stored on `social_accounts`. Schedule delivery (now or due, while the app is open) calls platform upload APIs from the main process. Publisher app credentials come from encrypted local storage or env (`CLIPORA_YOUTUBE_*`, `CLIPORA_TIKTOK_*`, `CLIPORA_META_*`, `CLIPORA_LINKEDIN_*`). Accounts connected only by handle (pre-OAuth) cannot publish until reconnected.
+
 ## What is still sample data
 
 The editor transcript, waveform, caption and preview image are a local sample (`src/renderer/src/data/sample-project.ts` and `studio-preview.jpg`). Opening a project sets its name and `lastOpenedProjectId`. It does not yet load that project's media.

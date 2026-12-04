@@ -1,9 +1,9 @@
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import { dialog, shell, type BrowserWindow, type OpenDialogOptions, type SaveDialogOptions, safeStorage } from 'electron'
+import { app, clipboard, dialog, shell, type BrowserWindow, type OpenDialogOptions, type SaveDialogOptions, safeStorage } from 'electron'
 import { IpcChannels } from '@shared/constants/ipc'
-import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from '@shared/constants/app'
+import { APP_NAME, AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from '@shared/constants/app'
 import {
   emptyInputSchema,
   openSupportSchema,
@@ -15,6 +15,7 @@ import {
   projectListQuerySchema,
   projectRenameSchema,
   mediaPrepareSchema,
+  prepareCutUploadSchema,
   captionsGenerateSchema,
   spokenLinesSchema,
   youtubeInspectSchema,
@@ -27,9 +28,40 @@ import {
   libraryFileSchema,
   obsConnectSchema,
   obsOptionsSchema,
+  socialConnectSchema,
+  socialDisconnectSchema,
+  socialOpenUploadSchema,
+  socialPublishSchema,
+  socialPublisherAppSchema,
+  loginItemSchema,
+  secretValueSchema,
+  appNotifySchema,
 } from '@shared/schemas/ipc'
 import type { AppInfo } from '@shared/types/desktop'
-import { archiveProject, createProject, deleteProject, duplicateProject, listProjects, renameProject, restoreProject } from '../database/projects'
+import {
+  archiveProject,
+  createProject,
+  deleteProject,
+  duplicateProject,
+  listProjects,
+  loadSession,
+  renameProject,
+  restoreProject,
+  saveSession,
+} from '../database/projects'
+import { disconnectSocialAccount, listSocialAccounts, saveSocialAccountTokens } from '../database/social-accounts'
+import { projectSessionSaveSchema } from '@shared/schemas/project-session'
+import { isScheduleDestination, socialUploadUrl } from '../services/social/upload-urls'
+import { connectPlatformOAuth } from '../services/social/oauth/connect'
+import { listPublisherStatus, savePublisherApp } from '../services/social/publisher-apps'
+import { publishToConnectedAccounts } from '../services/social/publish'
+import {
+  getActivationKey,
+  getObsPassword,
+  setActivationKey,
+  setObsPassword,
+} from '../services/settings-secrets'
+import { cliporaNotify, setNotifyBroadcast } from '../services/notify'
 import { readPreferences, writePreferences, type AppDatabase } from '../database/preferences'
 import { createCredentialStore } from '../platform/credential-store'
 import { selectVideos } from '../services/dialog/select-videos'
@@ -42,6 +74,7 @@ import {
   withTempOverlayDir,
   writeBase64File,
   writeComposedFile,
+  writeCutUploadMp4,
   writeTrimmedFile,
 } from '../services/media/save-export'
 import { extractAudioToLibrary, removeLibraryPath, saveRemoteToLibrary, writeLibraryBytes, writeLibraryText } from '../services/media/cut-library'
@@ -69,6 +102,12 @@ async function chooseSavePath(runtime: IpcRuntime, fileName: string, extension: 
 }
 
 export function registerIpc(runtime: IpcRuntime): void {
+  setNotifyBroadcast((payload) => {
+    const win = runtime.getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send(IpcChannels.appToast, payload)
+  })
+
   handleIpc(IpcChannels.appGetInfo, emptyInputSchema, () => {
     const info = runtime.getInfo()
     const credentials = createCredentialStore(info.platform, safeStorage)
@@ -104,6 +143,49 @@ export function registerIpc(runtime: IpcRuntime): void {
     if (!existsSync(target)) throw new Error('That file is no longer on this computer.')
     shell.showItemInFolder(target)
     return { revealed: true as const }
+  })
+
+  handleIpc(IpcChannels.appLoginItemGet, emptyInputSchema, () => {
+    const settings = app.getLoginItemSettings()
+    return { openAtLogin: settings.openAtLogin }
+  })
+
+  handleIpc(IpcChannels.appLoginItemSet, loginItemSchema, ({ openAtLogin }) => {
+    app.setLoginItemSettings({ openAtLogin })
+    return { openAtLogin: app.getLoginItemSettings().openAtLogin }
+  })
+
+  handleIpc(IpcChannels.appNotify, appNotifySchema, ({ title, body }) => {
+    const shown = cliporaNotify(title, body, () => {
+      const win = runtime.getWindow()
+      if (!win || win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    })
+    return { shown, toast: true as const }
+  })
+
+  handleIpc(IpcChannels.settingsObsPasswordGet, emptyInputSchema, () => {
+    const value = getObsPassword()
+    return { value, saved: value.length > 0 }
+  })
+
+  handleIpc(IpcChannels.settingsObsPasswordSet, secretValueSchema, ({ value }) => {
+    setObsPassword(value)
+    return { saved: true as const }
+  })
+
+  handleIpc(IpcChannels.settingsActivationGet, emptyInputSchema, () => {
+    const key = getActivationKey()
+    if (!key) return { hint: null, saved: false }
+    const hint = key.length <= 8 ? key : `${key.slice(0, 3)}…${key.slice(-4)}`
+    return { hint, saved: true }
+  })
+
+  handleIpc(IpcChannels.settingsActivationSet, secretValueSchema, ({ value }) => {
+    const hint = setActivationKey(value)
+    return { hint: hint || null, saved: Boolean(hint) }
   })
 
   handleIpc(IpcChannels.preferencesGet, emptyInputSchema, () => {
@@ -149,6 +231,16 @@ export function registerIpc(runtime: IpcRuntime): void {
   handleIpc(IpcChannels.projectsDelete, projectIdSchema, ({ id }) => {
     if (!runtime.database) throw new Error('The local database is unavailable.')
     return deleteProject(runtime.database, runtime.projectsRoot, id)
+  })
+
+  handleIpc(IpcChannels.projectsSaveSession, projectSessionSaveSchema, (input) => {
+    if (!runtime.database) throw new Error('The local database is unavailable.')
+    return saveSession(runtime.database, input)
+  })
+
+  handleIpc(IpcChannels.projectsLoadSession, projectIdSchema, ({ id }) => {
+    if (!runtime.database) throw new Error('The local database is unavailable.')
+    return loadSession(runtime.database, id)
   })
 
   handleIpc(IpcChannels.dialogOpenVideos, mediaDialogSchema, (input) => {
@@ -199,6 +291,25 @@ export function registerIpc(runtime: IpcRuntime): void {
       })
     }
     return prepared
+  })
+
+  handleIpc(IpcChannels.mediaPrepareCutUpload, prepareCutUploadSchema, async ({ path }) => {
+    if (!existsSync(path)) throw new Error('That file is no longer on this Mac.')
+    const kind = mediaKind(path)
+    if (kind !== 'video') throw new Error('Choose a video file before starting the cut.')
+    const tools = inspectFfmpeg()
+    if (!tools.ffmpegPath) {
+      throw new Error('FFmpeg is not on this Mac, so MKV and other containers cannot be converted for the cut. Use an MP4, MOV, or WebM file.')
+    }
+    const converted = await writeCutUploadMp4(tools.ffmpegPath, path)
+    const registered = registerImportedFile(converted.path)
+    if (!registered) throw new Error('The converted recording could not be opened. Nothing was started.')
+    return {
+      path: converted.path,
+      name: converted.name,
+      url: registered.url,
+      converted: converted.converted,
+    }
   })
 
   handleIpc(IpcChannels.mediaInspectUrl, youtubeInspectSchema, ({ url }) => inspectYoutubeUrl(url))
@@ -340,13 +451,54 @@ export function registerIpc(runtime: IpcRuntime): void {
     return parsed.data
   })
 
-  obsSession.onRecordingStopped = (filePath) => {
+  async function recordingSourceLabel(): Promise<'OBS' | 'vMix'> {
+    if (!runtime.database) return 'OBS'
+    try {
+      const prefs = await readPreferences(runtime.database)
+      return prefs.recordingSource === 'vmix' ? 'vMix' : 'OBS'
+    } catch {
+      return 'OBS'
+    }
+  }
+
+  async function watchingRecordings(): Promise<boolean> {
+    if (!runtime.database) return false
+    try {
+      return (await readPreferences(runtime.database)).watchRecordings
+    } catch {
+      return false
+    }
+  }
+
+  function focusClipora(): void {
     const win = runtime.getWindow()
     if (!win || win.isDestroyed()) return
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
-    win.webContents.send(IpcChannels.obsRecordingStopped, { path: filePath })
+  }
+
+  obsSession.onRecordingStarted = () => {
+    void (async () => {
+      if (!(await watchingRecordings())) return
+      const source = await recordingSourceLabel()
+      cliporaNotify(APP_NAME, `Recording started in ${source}. The file will open here when you stop.`, focusClipora)
+    })()
+  }
+
+  obsSession.onRecordingStopping = () => {
+    void (async () => {
+      if (!(await watchingRecordings())) return
+      cliporaNotify('Recording stopped', `The file is still saving. ${APP_NAME} will open it when saving finishes.`, focusClipora)
+    })()
+  }
+
+  obsSession.onRecordingStopped = (filePath) => {
+    void (async () => {
+      if (!(await watchingRecordings())) return
+      focusClipora()
+      runtime.getWindow()?.webContents.send(IpcChannels.obsRecordingStopped, { path: filePath })
+    })()
   }
 
   handleIpc(IpcChannels.obsStatus, emptyInputSchema, () => obsSession.snapshot)
@@ -379,5 +531,76 @@ export function registerIpc(runtime: IpcRuntime): void {
     const error = await shell.openPath(appPath)
     if (error) throw new Error(error)
     return { opened: true as const }
+  })
+
+  handleIpc(IpcChannels.socialList, emptyInputSchema, () => {
+    if (!runtime.database) throw new Error('The local database is unavailable.')
+    const store = createCredentialStore(process.platform, safeStorage)
+    return listSocialAccounts(runtime.database, store)
+  })
+
+  handleIpc(IpcChannels.socialConnect, socialConnectSchema, async (input) => {
+    if (!runtime.database) throw new Error('The local database is unavailable.')
+    const store = createCredentialStore(process.platform, safeStorage)
+    if (!store.isAvailable()) throw new Error('Secure storage is unavailable, so posting accounts cannot be connected.')
+    const connected = await connectPlatformOAuth(input.platform)
+    return saveSocialAccountTokens(runtime.database, store, {
+      platform: input.platform,
+      displayName: connected.displayName,
+      externalUserId: connected.externalUserId,
+      scopes: connected.scopes,
+      expiresAt: connected.expiresAt,
+      tokens: connected.tokens,
+    })
+  })
+
+  handleIpc(IpcChannels.socialDisconnect, socialDisconnectSchema, ({ platform }) => {
+    if (!runtime.database) throw new Error('The local database is unavailable.')
+    return disconnectSocialAccount(runtime.database, platform)
+  })
+
+  handleIpc(IpcChannels.socialPublisherStatus, emptyInputSchema, () => listPublisherStatus())
+
+  handleIpc(IpcChannels.socialSavePublisherApp, socialPublisherAppSchema, (input) => {
+    savePublisherApp(input.platform, { clientId: input.clientId, clientSecret: input.clientSecret })
+    return { platform: input.platform, configured: true as const }
+  })
+
+  handleIpc(IpcChannels.socialPublish, socialPublishSchema, async (input) => {
+    if (!runtime.database) throw new Error('The local database is unavailable.')
+    return publishToConnectedAccounts({
+      db: runtime.database,
+      destinations: input.destinations,
+      mediaPath: input.mediaPath,
+      caption: input.caption,
+      title: input.title,
+    })
+  })
+
+  handleIpc(IpcChannels.socialOpenUpload, socialOpenUploadSchema, async (input) => {
+    const caption = input.caption?.trim() ?? ''
+    let copied = false
+    if (caption) {
+      clipboard.writeText(caption)
+      copied = true
+    }
+
+    let revealed = false
+    if (input.mediaPath) {
+      const target = resolve(input.mediaPath)
+      if (existsSync(target)) {
+        shell.showItemInFolder(target)
+        revealed = true
+      }
+    }
+
+    let opened = 0
+    for (const destination of input.destinations) {
+      if (!isScheduleDestination(destination)) continue
+      await shell.openExternal(socialUploadUrl(destination))
+      opened += 1
+    }
+    if (opened < 1) throw new Error('No upload page could be opened.')
+    return { opened, copied, revealed }
   })
 }

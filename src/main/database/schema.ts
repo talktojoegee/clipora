@@ -18,4 +18,19 @@ export const projects = sqliteTable('projects', {
   updatedAt: integer('updated_at').notNull(),
 })
 
-export const schema = { preferences, projects }
+export const socialAccounts = sqliteTable('social_accounts', {
+  id: text('id').primaryKey(),
+  platform: text('platform').notNull(),
+  status: text('status').notNull(),
+  displayName: text('display_name'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  // Added in 0003 — keep after created/updated to match ALTER TABLE column order with array rows.
+  authMode: text('auth_mode').notNull().default('local'),
+  tokenBlob: text('token_blob'),
+  scopes: text('scopes'),
+  externalUserId: text('external_user_id'),
+  tokenExpiresAt: integer('token_expires_at'),
+})
+
+export const schema = { preferences, projects, socialAccounts }

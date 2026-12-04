@@ -1,6 +1,7 @@
 import type {
   Preferences,
   PreferencesPatch,
+  LoginItemInput,
   PreparedMedia,
   ProjectListQuery,
   ProjectSummary,
@@ -11,7 +12,14 @@ import type {
   SpokenLine,
   ObsStatus,
   ObsConnectInput,
+  SocialAccount,
+  SocialConnectInput,
+  SocialOpenUploadInput,
+  SocialPlatformId,
+  SocialPublishInput,
+  SocialPublisherAppInput,
 } from '../schemas/ipc'
+import type { ProjectSessionDocument, ProjectSessionSaveInput } from '../schemas/project-session'
 
 export type DesktopPlatform = 'darwin' | 'win32' | 'linux'
 
@@ -77,10 +85,20 @@ export interface CliporaApi {
     machine: () => Promise<IpcResult<MachineIdentity>>
     openSupport: (input: { apiBase: string }) => Promise<IpcResult<{ opened: true }>>
     revealInFolder: (input: { path: string }) => Promise<IpcResult<{ revealed: true }>>
+    getLoginItem: () => Promise<IpcResult<{ openAtLogin: boolean }>>
+    setLoginItem: (input: LoginItemInput) => Promise<IpcResult<{ openAtLogin: boolean }>>
+    notify: (input: { title: string; body: string }) => Promise<IpcResult<{ shown: boolean; toast: true }>>
+    onToast: (listener: (payload: { title: string; body: string }) => void) => () => void
   }
   preferences: {
     get: () => Promise<IpcResult<Preferences>>
     set: (patch: PreferencesPatch) => Promise<IpcResult<Preferences>>
+  }
+  settings: {
+    getObsPassword: () => Promise<IpcResult<{ value: string; saved: boolean }>>
+    setObsPassword: (input: { value: string }) => Promise<IpcResult<{ saved: true }>>
+    getActivation: () => Promise<IpcResult<{ hint: string | null; saved: boolean }>>
+    setActivation: (input: { value: string }) => Promise<IpcResult<{ hint: string | null; saved: boolean }>>
   }
   projects: {
     list: (query?: ProjectListQuery) => Promise<IpcResult<ProjectSummary[]>>
@@ -90,12 +108,15 @@ export interface CliporaApi {
     archive: (input: { id: string }) => Promise<IpcResult<ProjectSummary>>
     restore: (input: { id: string }) => Promise<IpcResult<ProjectSummary>>
     delete: (input: { id: string }) => Promise<IpcResult<{ id: string }>>
+    saveSession: (input: ProjectSessionSaveInput) => Promise<IpcResult<ProjectSessionDocument>>
+    loadSession: (input: { id: string }) => Promise<IpcResult<ProjectSessionDocument | null>>
   }
   dialog: {
     openVideos: (input?: { accept?: 'video' | 'media' }) => Promise<IpcResult<VideoSelection>>
   }
   media: {
     prepare: (input: { paths: string[] }) => Promise<IpcResult<PreparedMedia[]>>
+    prepareCutUpload: (input: { path: string }) => Promise<IpcResult<{ path: string; name: string; url: string; converted: boolean }>>
     inspectUrl: (input: { url: string }) => Promise<IpcResult<YoutubeInspection>>
     generateCaptions: (input: { assetId: string; apiBase: string; token: string }) => Promise<IpcResult<SpokenLine[]>>
     saveBytes: (input: { suggestedName: string; dataBase64: string }) => Promise<IpcResult<{ path: string | null }>>
@@ -125,6 +146,23 @@ export interface CliporaApi {
     importNewest: () => Promise<IpcResult<{ path: string }>>
     openApp: () => Promise<IpcResult<{ opened: true }>>
     onRecordingStopped: (listener: (event: { path: string }) => void) => () => void
+  }
+  social: {
+    list: () => Promise<IpcResult<SocialAccount[]>>
+    connect: (input: SocialConnectInput) => Promise<IpcResult<SocialAccount>>
+    disconnect: (input: { platform: SocialPlatformId }) => Promise<IpcResult<{ platform: SocialPlatformId }>>
+    openUpload: (input: SocialOpenUploadInput) => Promise<IpcResult<{ opened: number; copied: boolean; revealed: boolean }>>
+    publish: (input: SocialPublishInput) => Promise<
+      IpcResult<{
+        results: Array<{ destination: string; platform: SocialPlatformId; ok: boolean; remoteId: string | null; detail: string }>
+        published: number
+        failed: number
+      }>
+    >
+    publisherStatus: () => Promise<
+      IpcResult<Record<SocialPlatformId, { configured: boolean; source: 'saved' | 'env' | 'missing' }>>
+    >
+    savePublisherApp: (input: SocialPublisherAppInput) => Promise<IpcResult<{ platform: SocialPlatformId; configured: true }>>
   }
 }
 

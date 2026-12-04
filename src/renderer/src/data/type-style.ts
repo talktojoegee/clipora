@@ -114,7 +114,7 @@ export const textPresets: TypePreset[] = [
   { id: 'note', name: 'Note', sample: 'Note', style: textLook({ fontSize: 15, bold: false, align: 'left', color: '#c8c8d6' }) },
   { id: 'headline', name: 'Headline', sample: 'Headline', style: textLook({ uppercase: true, letterSpacing: 1.8, fontSize: 22 }) },
   { id: 'whisper', name: 'Whisper', sample: 'Whisper', style: textLook({ italic: true, bold: false, fontSize: 16, color: '#d5d5e2' }) },
-  { id: 'stamp', name: 'Stamp', sample: 'Stamp', style: textLook({ background: '#ec6028', fillOpacity: 100, color: '#ffffff', fontSize: 16, radius: 999, uppercase: true, letterSpacing: 0.6 }) },
+  { id: 'stamp', name: 'Stamp', sample: 'Stamp', style: textLook({ background: '#ec6028', fillOpacity: 100, color: '#ffffff', fontSize: 16, radius: 40, uppercase: true, letterSpacing: 0.6 }) },
   { id: 'poster', name: 'Poster', sample: 'Poster', style: textLook({ fontSize: 40, letterSpacing: -0.6 }) },
 ]
 

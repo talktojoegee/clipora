@@ -1,4 +1,5 @@
 import { readdirSync, statSync } from 'node:fs'
+import { connect as tcpConnect } from 'node:net'
 import { join } from 'node:path'
 import { VIDEO_EXTENSIONS } from '@shared/constants/app'
 import { obsPassword, readObsEvent, readObsHello, stoppedRecordingPath } from './obs-protocol'
@@ -35,6 +36,8 @@ export class ObsSession {
   private requestCount = 0
   snapshot: ObsSnapshot = { ...empty }
 
+  onRecordingStarted: (() => void) | null = null
+  onRecordingStopping: (() => void) | null = null
   onRecordingStopped: ((filePath: string) => void) | null = null
 
   setOpenStudioOnStop(openStudioOnStop: boolean): ObsSnapshot {
@@ -58,13 +61,26 @@ export class ObsSession {
   async connect(host: string, port: number, password: string): Promise<ObsSnapshot> {
     if (!/^[A-Za-z0-9.-]+$/.test(host)) throw new Error('Use a host such as 127.0.0.1.')
     this.disconnect()
+    const reachable = await probeTcp(host, port)
+    if (!reachable) {
+      throw new Error(
+        `Nothing is listening on ${host}:${port}. In OBS open Tools → WebSocket Server Settings, turn on Enable WebSocket server, set that port, click Apply, then try again. On this Mac use 127.0.0.1.`,
+      )
+    }
     const url = `ws://${host}:${port}`
     const socket = new WebSocket(url)
     this.socket = socket
     let settled = false
+    let identified = false
     await new Promise<void>((resolve, reject) => {
       const finishRef: { current: (error?: Error) => void } = { current: () => undefined }
-      const timer = setTimeout(() => finishRef.current(new Error('OBS did not answer. Turn on the WebSocket server in OBS, Tools, WebSocket Server Settings.')), 8000)
+      const timer = setTimeout(
+        () =>
+          finishRef.current(
+            new Error('OBS did not finish the WebSocket handshake. Confirm Enable WebSocket server is on, click Apply, and check the password.'),
+          ),
+        8000,
+      )
       const finish = (error?: Error): void => {
         if (settled) return
         settled = true
@@ -73,9 +89,13 @@ export class ObsSession {
         else resolve()
       }
       finishRef.current = finish
-      socket.addEventListener('error', () => finish(new Error('OBS is not reachable at that address.')))
+      socket.addEventListener('error', () =>
+        finish(new Error(`OBS closed the socket at ${host}:${port}. Confirm the WebSocket server is enabled and Apply was clicked.`)),
+      )
       socket.addEventListener('close', () => {
-        finish(new Error('OBS closed the connection. Check the address and password.'))
+        if (!identified) {
+          finish(new Error('OBS closed the connection before login finished. Check the password in Show Connect Info, or turn authentication off and leave the password blank.'))
+        }
         if (this.socket === socket) this.disconnect()
       })
       socket.addEventListener('message', (event) => {
@@ -94,13 +114,24 @@ export class ObsSession {
           return
         }
         if (!isRecord(message)) return
-        if (message.op === 2) finish()
+        if (message.op === 2) {
+          identified = true
+          finish()
+        }
         if (message.op === 7 && isRecord(message.d)) this.finishRequest(message.d)
         const obsEvent = readObsEvent(message)
         if (obsEvent?.eventType === 'RecordStateChanged') {
-          this.snapshot = { ...this.snapshot, recording: obsEvent.eventData.outputActive === true }
-          const filePath = this.snapshot.openStudioOnStop ? stoppedRecordingPath(obsEvent) : null
-          if (filePath) this.onRecordingStopped?.(filePath)
+          const wasRecording = this.snapshot.recording
+          const nowRecording = obsEvent.eventData.outputActive === true
+          this.snapshot = { ...this.snapshot, recording: nowRecording }
+          if (!wasRecording && nowRecording) this.onRecordingStarted?.()
+          const stopped = stoppedRecordingPath(obsEvent)
+          if (stopped) {
+            this.onRecordingStopping?.()
+            if (this.snapshot.openStudioOnStop) this.onRecordingStopped?.(stopped)
+          } else if (wasRecording && !nowRecording) {
+            this.onRecordingStopping?.()
+          }
         }
       })
     })
@@ -210,4 +241,19 @@ function parseMessage(data: unknown): unknown {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function probeTcp(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = tcpConnect({ host, port })
+    const done = (ok: boolean): void => {
+      socket.removeAllListeners()
+      socket.destroy()
+      resolve(ok)
+    }
+    socket.setTimeout(2_000)
+    socket.once('connect', () => done(true))
+    socket.once('timeout', () => done(false))
+    socket.once('error', () => done(false))
+  })
 }

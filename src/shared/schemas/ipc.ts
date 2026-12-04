@@ -30,13 +30,61 @@ export const preferencesSchema = z
     sidebarCollapsed: z.boolean(),
     lastOpenedProjectId: z.string().min(1).nullable(),
     theme: z.literal('dark'),
+    watchRecordings: z.boolean(),
+    recordingSource: z.enum(['obs', 'vmix']),
+    recordingReadyAction: z.enum(['wait', 'auto-mine']),
+    recordingOpenIn: z.enum(['home', 'sermon']),
+    recordingMinSec: z.number().int().min(15).max(180),
+    recordingMaxSec: z.number().int().min(15).max(180),
+    obsHost: z.string().trim().min(1).max(253),
+    obsPort: z.number().int().min(1).max(65535),
+    openAtLogin: z.boolean(),
+    language: z.string().trim().min(1).max(40),
+    defaultClipCount: z.number().int().min(1).max(12),
+    activationKeyHint: z.string().trim().min(1).max(40).nullable(),
   })
   .strict()
+  .superRefine((value, ctx) => {
+    if (value.recordingMaxSec < value.recordingMinSec) {
+      ctx.addIssue({ code: 'custom', message: 'Longest clip must be at least as long as shortest.', path: ['recordingMaxSec'] })
+    }
+  })
 
 export const preferencesPatchSchema = z
   .object({
     sidebarCollapsed: z.boolean().optional(),
     lastOpenedProjectId: z.string().min(1).nullable().optional(),
+    watchRecordings: z.boolean().optional(),
+    recordingSource: z.enum(['obs', 'vmix']).optional(),
+    recordingReadyAction: z.enum(['wait', 'auto-mine']).optional(),
+    recordingOpenIn: z.enum(['home', 'sermon']).optional(),
+    recordingMinSec: z.number().int().min(15).max(180).optional(),
+    recordingMaxSec: z.number().int().min(15).max(180).optional(),
+    obsHost: z.string().trim().min(1).max(253).optional(),
+    obsPort: z.number().int().min(1).max(65535).optional(),
+    openAtLogin: z.boolean().optional(),
+    language: z.string().trim().min(1).max(40).optional(),
+    defaultClipCount: z.number().int().min(1).max(12).optional(),
+    activationKeyHint: z.string().trim().min(1).max(40).nullable().optional(),
+  })
+  .strict()
+
+export const loginItemSchema = z
+  .object({
+    openAtLogin: z.boolean(),
+  })
+  .strict()
+
+export const secretValueSchema = z
+  .object({
+    value: z.string().max(500),
+  })
+  .strict()
+
+export const appNotifySchema = z
+  .object({
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().min(1).max(400),
   })
   .strict()
 
@@ -88,6 +136,21 @@ export const projectIdSchema = z
 export const mediaPrepareSchema = z
   .object({
     paths: z.array(z.string().min(1)).min(1).max(12),
+  })
+  .strict()
+
+export const prepareCutUploadSchema = z
+  .object({
+    path: z.string().min(1).max(1000),
+  })
+  .strict()
+
+export const cutUploadFileSchema = z
+  .object({
+    path: z.string().min(1),
+    name: z.string().min(1),
+    url: z.string().min(1),
+    converted: z.boolean(),
   })
   .strict()
 
@@ -302,8 +365,63 @@ export const obsStatusSchema = z
   })
   .strict()
 
+export const socialPlatformIdSchema = z.enum(['tiktok', 'instagram', 'youtube', 'facebook', 'linkedin'])
+
+export const socialAccountSchema = z
+  .object({
+    id: z.string().min(1),
+    platform: socialPlatformIdSchema,
+    status: z.enum(['connected', 'disconnected']),
+    displayName: z.string().trim().min(1).max(120).nullable(),
+    canPublish: z.boolean(),
+    authMode: z.enum(['local', 'oauth']),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict()
+
+export const socialConnectSchema = z
+  .object({
+    platform: socialPlatformIdSchema,
+  })
+  .strict()
+
+export const socialDisconnectSchema = z
+  .object({
+    platform: socialPlatformIdSchema,
+  })
+  .strict()
+
+export const socialOpenUploadSchema = z
+  .object({
+    destinations: z.array(z.enum(['tiktok', 'instagram', 'shorts', 'youtube', 'facebook', 'linkedin'])).min(1).max(8),
+    caption: z.string().max(4_000).optional(),
+    mediaPath: z.string().min(1).max(4_096).nullable().optional(),
+  })
+  .strict()
+
+export const socialPublisherAppSchema = z
+  .object({
+    platform: socialPlatformIdSchema,
+    clientId: z.string().trim().min(1).max(240),
+    clientSecret: z.string().trim().min(1).max(240),
+  })
+  .strict()
+
+export const socialPublishSchema = z
+  .object({
+    destinations: z.array(z.enum(['tiktok', 'instagram', 'shorts', 'youtube', 'facebook', 'linkedin'])).min(1).max(8),
+    caption: z.string().max(4_000),
+    mediaPath: z.string().min(1).max(4_096),
+    title: z.string().trim().max(200).optional(),
+  })
+  .strict()
+
 export type Preferences = z.infer<typeof preferencesSchema>
 export type PreferencesPatch = z.infer<typeof preferencesPatchSchema>
+export type LoginItemInput = z.infer<typeof loginItemSchema>
+export type SecretValueInput = z.infer<typeof secretValueSchema>
+export type AppNotifyInput = z.infer<typeof appNotifySchema>
 export type ProjectSummary = z.infer<typeof projectSummarySchema>
 export type ProjectListQuery = z.infer<typeof projectListQuerySchema>
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>
@@ -317,5 +435,11 @@ export type IpcError = z.infer<typeof ipcErrorSchema>
 export type ObsStatus = z.infer<typeof obsStatusSchema>
 export type ObsConnectInput = z.infer<typeof obsConnectSchema>
 export type SpokenLine = z.infer<typeof spokenLineSchema>
+export type SocialPlatformId = z.infer<typeof socialPlatformIdSchema>
+export type SocialAccount = z.infer<typeof socialAccountSchema>
+export type SocialConnectInput = z.infer<typeof socialConnectSchema>
+export type SocialOpenUploadInput = z.infer<typeof socialOpenUploadSchema>
+export type SocialPublisherAppInput = z.infer<typeof socialPublisherAppSchema>
+export type SocialPublishInput = z.infer<typeof socialPublishSchema>
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: IpcError }

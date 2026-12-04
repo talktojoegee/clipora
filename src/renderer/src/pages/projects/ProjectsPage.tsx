@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ProjectListQuery, ProjectSummary } from '@shared/schemas/ipc'
 import { getDesktop, unwrap } from '@renderer/services/desktop'
+import { openProjectSession } from '@renderer/services/project-session'
 import { SelectMenu } from '@renderer/components/SelectMenu'
 import { TabBack } from '@renderer/components/TabBack'
 import { useEditorStore } from '@renderer/stores/editor-store'
@@ -14,7 +15,6 @@ const emptyFilter: LibraryFilter = { query: '', status: 'active', sort: 'updated
 export function ProjectsPage(): ReactElement {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const setProjectName = useEditorStore((state) => state.setProjectName)
   const [insetTop, setInsetTop] = useState(16)
   const [filter, setFilter] = useState<LibraryFilter>(emptyFilter)
   const [draftName, setDraftName] = useState('')
@@ -22,6 +22,7 @@ export function ProjectsPage(): ReactElement {
   const [renameDraft, setRenameDraft] = useState('')
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [openingId, setOpeningId] = useState<string | null>(null)
 
   useEffect(() => {
     const desktop = window.clipora
@@ -46,7 +47,12 @@ export function ProjectsPage(): ReactElement {
     onSuccess: async (project) => {
       setDraftName('')
       await refresh()
-      openProject(project)
+      useEditorStore.getState().clearSession()
+      useEditorStore.getState().bindProject(project.id, project.name)
+      useEditorStore.getState().setReturnTo('/projects')
+      const desktop = window.clipora
+      if (desktop) void desktop.preferences.set({ lastOpenedProjectId: project.id })
+      navigate('/studio')
     },
   })
 
@@ -85,15 +91,21 @@ export function ProjectsPage(): ReactElement {
     },
   })
 
-  function openProject(project: ProjectSummary): void {
-    setProjectName(project.name)
-    useEditorStore.getState().setReturnTo('/projects')
-    const desktop = window.clipora
-    if (desktop) void desktop.preferences.set({ lastOpenedProjectId: project.id })
-    navigate('/studio')
+  async function openProject(project: ProjectSummary): Promise<void> {
+    if (openingId) return
+    setOpeningId(project.id)
+    setNotice(null)
+    try {
+      await openProjectSession(project.id, project.name)
+      navigate('/studio')
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'This project could not be opened.')
+    } finally {
+      setOpeningId(null)
+    }
   }
 
-  const busy = create.isPending || rename.isPending || duplicate.isPending || archive.isPending || restore.isPending || remove.isPending
+  const busy = create.isPending || rename.isPending || duplicate.isPending || archive.isPending || restore.isPending || remove.isPending || openingId != null
   const failure = create.error ?? rename.error ?? duplicate.error ?? archive.error ?? restore.error ?? remove.error ?? projects.error
 
   return (
@@ -185,17 +197,18 @@ export function ProjectsPage(): ReactElement {
                     </button>
                   </form>
                 ) : (
-                  <button type="button" className="truncate text-left text-sm font-medium" onClick={() => openProject(project)}>
+                  <button type="button" className="truncate text-left text-sm font-medium" disabled={busy} onClick={() => void openProject(project)}>
                     {project.name}
                   </button>
                 )}
                 <p className="mt-1 text-xs text-muted">
                   {project.status} · {project.clipCount} clips
+                  {openingId === project.id ? ' · Opening…' : ''}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2 text-xs">
-                <button type="button" className="rounded-md px-2 py-1 hover:bg-white/6" onClick={() => openProject(project)}>
-                  Open
+                <button type="button" className="rounded-md px-2 py-1 hover:bg-white/6 disabled:opacity-40" disabled={busy} onClick={() => void openProject(project)}>
+                  {openingId === project.id ? 'Opening…' : 'Open'}
                 </button>
                 <button
                   type="button"

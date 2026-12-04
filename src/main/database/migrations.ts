@@ -206,4 +206,14 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: '0003_social_publish_tokens',
+    sql: `
+      ALTER TABLE social_accounts ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'local';
+      ALTER TABLE social_accounts ADD COLUMN token_blob TEXT;
+      ALTER TABLE social_accounts ADD COLUMN scopes TEXT;
+      ALTER TABLE social_accounts ADD COLUMN external_user_id TEXT;
+      ALTER TABLE social_accounts ADD COLUMN token_expires_at INTEGER;
+    `,
+  },
 ]

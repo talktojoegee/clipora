@@ -22,11 +22,14 @@ describe('local database', () => {
 
     const first = openDatabase(file)
     const db = createAppDatabase(first.sqlite)
-    expect(first.schemaVersion).toBe(2)
-    expect(await readPreferences(db)).toEqual({
+    expect(first.schemaVersion).toBe(3)
+    expect(await readPreferences(db)).toMatchObject({
       sidebarCollapsed: false,
       lastOpenedProjectId: null,
       theme: 'dark',
+      watchRecordings: false,
+      recordingSource: 'obs',
+      openAtLogin: false,
     })
     expect(await listProjects(db)).toEqual([])
 
@@ -37,7 +40,7 @@ describe('local database', () => {
 
     const second = openDatabase(file)
     const reopened = createAppDatabase(second.sqlite)
-    expect(second.schemaVersion).toBe(2)
+    expect(second.schemaVersion).toBe(3)
     expect((await readPreferences(reopened)).sidebarCollapsed).toBe(true)
     second.sqlite.close()
   })

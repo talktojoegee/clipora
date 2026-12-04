@@ -1,5 +1,6 @@
 import { Check, Crosshair, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { RevealInFolderButton } from '@renderer/components/RevealInFolderButton'
 import { SelectMenu } from '@renderer/components/SelectMenu'
@@ -10,7 +11,8 @@ import { CutBatchAccordion, rankedNuggets, type MineResultView } from '@renderer
 import { PreviewBar } from '@renderer/pages/mine/PreviewBar'
 import { AccountError } from '@renderer/services/account-api'
 import { ensureLocalClip, listLocalBatches, persistCutBatch, prepareLocalClip, removeLocalClip, type LocalCutBatch } from '@renderer/services/cut-library'
-import { listCuts, readCut, removeClip, removeCut, startCut, type CutJob } from '@renderer/services/cuts-api'
+import { listCuts, readCut, removeClip, removeCut, startCut, startCutFile, type CutJob } from '@renderer/services/cuts-api'
+import { desktopNotify } from '@renderer/services/desktop-notify'
 import { chooseLocalVideos } from '@renderer/services/import-videos'
 import { batchFolderPath } from '@renderer/services/reveal-in-folder'
 import { exportTranscriptPdf } from '@renderer/services/transcript-pdf'
@@ -70,6 +72,8 @@ export function MineWorkspace(): ReactElement {
   const [jobs, setJobs] = useState<CutJob[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null)
+  const [uploadPhase, setUploadPhase] = useState<'preparing' | 'uploading' | 'starting' | null>(null)
   const [scanning, setScanning] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
   const rangeRoot = useCloseOnOutside(rangeOpen, () => setRangeOpen(false))
@@ -84,7 +88,10 @@ export function MineWorkspace(): ReactElement {
   const [openingKey, setOpeningKey] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Nugget | null>(null)
   const [revealPath, setRevealPath] = useState<string | null>(null)
+  const completedNotifyRef = useRef(new Set<string>())
+  const startingRef = useRef(false)
   const brand = useBrandStore((state) => state.brand)
+  const cutInFlight = busy || startingRef.current
 
   function setNotice(message: string | null, path: string | null = null): void {
     setStoreNotice(message)
@@ -100,7 +107,7 @@ export function MineWorkspace(): ReactElement {
     if (maxSec < minSec) setMaxSec(minSec)
   }, [maxSec, minSec, setMaxSec])
   const durationMs = sourceMode === 'file' ? source?.durationMs ?? null : inspection?.durationMs ?? null
-  const cost = sourceMode === 'url' && linkDraft.trim() ? 1 : 0
+  const cost = (sourceMode === 'url' && linkDraft.trim()) || (sourceMode === 'file' && source) ? 1 : 0
 
   useEffect(() => {
     const map: Record<string, LocalCutBatch> = {}
@@ -147,6 +154,10 @@ export function MineWorkspace(): ReactElement {
         .then(async (job) => {
           setJobs((current) => current.map((item) => (item.id === job.id ? job : item)))
           if (job.status !== 'completed') return
+          if (!completedNotifyRef.current.has(job.id)) {
+            completedNotifyRef.current.add(job.id)
+            void desktopNotify('Ready to cut', 'Clips are ready. Start cutting from Home.')
+          }
           setLocalBatches((current) => {
             rememberNuggets(job, current[job.id])
             return current
@@ -197,6 +208,7 @@ export function MineWorkspace(): ReactElement {
   }
 
   async function choose(): Promise<void> {
+    if (startingRef.current) return
     if (!window.clipora) {
       setNotice('Choose the video from the Clipora desktop window.')
       return
@@ -229,9 +241,93 @@ export function MineWorkspace(): ReactElement {
 
   async function onMine(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    if (startingRef.current || busy) return
     if (sourceMode === 'file') {
+      if (!source) {
+        setFieldError(null)
+        setNotice('Choose a video file before starting the cut.')
+        return
+      }
+      if (!token) {
+        setFieldError(null)
+        setNotice('Sign in to start a cut. The credit comes from your account.')
+        navigate('/account?return=/')
+        return
+      }
+      startingRef.current = true
       setFieldError(null)
-      setNotice('A file on this Mac cannot be cut from here. Paste a video link. A public file link works when it stays reachable for the whole cut.')
+      flushSync(() => {
+        setBusy(true)
+        setUploadPercent(0)
+        setUploadPhase('preparing')
+        setNotice('Preparing this recording for upload…')
+      })
+      try {
+        void desktopNotify('Preparing clips', 'Clipora is uploading this recording for clipping.')
+        if (!window.clipora?.media.prepareCutUpload) {
+          throw new Error('Restart Clipora to cut local files. The upload helper is not loaded yet.')
+        }
+        const prepared = await window.clipora.media.prepareCutUpload({ path: source.path })
+        if (!prepared.ok) throw new Error(prepared.error.message)
+        if (prepared.data.converted) {
+          flushSync(() => {
+            setUploadPhase('preparing')
+            setNotice('Converted to MP4. Uploading so the cut can run…')
+          })
+        }
+        const blob = await fetch(prepared.data.url).then(async (response) => {
+          if (!response.ok) throw new Error('This recording could not be read from this Mac.')
+          return response.blob()
+        })
+        flushSync(() => {
+          setUploadPhase('uploading')
+          setUploadPercent(0)
+          setNotice('Uploading this recording so the cut can run… 0%')
+        })
+        const job = await startCutFile({
+          file: blob,
+          fileName: prepared.data.name,
+          sourceName: source.name,
+          category,
+          durationMs: source.durationMs,
+          rangeStartMs,
+          rangeEndMs,
+          skipIntro,
+          maxShorts: Math.min(12, Math.max(1, clipCount)),
+          maxSec,
+          onProgress: (percent) => {
+            setUploadPhase(percent >= 100 ? 'starting' : 'uploading')
+            setUploadPercent(percent)
+            setNotice(
+              percent >= 100
+                ? 'Upload finished. Starting the cut…'
+                : `Uploading this recording so the cut can run… ${percent}%`,
+            )
+          },
+        })
+        setUploadPhase('starting')
+        setUploadPercent(100)
+        setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)])
+        setActiveId(job.id)
+        setTab('active')
+        setNotice(job.stepMessage || 'The cut is in line. Finished clips will land here.')
+        if (profile && typeof job.balance === 'number') {
+          useAccountStore.getState().setProfile({ ...profile, creditBalance: job.balance })
+        }
+        void desktopNotify('Cut started', 'Clipora is cutting this recording. Finished clips will land here.')
+      } catch (cause) {
+        if (cause instanceof AccountError && cause.status === 401) {
+          setNotice('Sign in to start a cut. The credit comes from your account.')
+          navigate('/account?return=/')
+        } else {
+          setNotice(cause instanceof Error ? cause.message : 'The local cut could not be started.')
+        }
+      } finally {
+        startingRef.current = false
+        setBusy(false)
+        setUploadPercent(null)
+        setUploadPhase(null)
+      }
       return
     }
     if (!linkDraft.trim()) {
@@ -245,10 +341,16 @@ export function MineWorkspace(): ReactElement {
       navigate('/account?return=/')
       return
     }
+    startingRef.current = true
     setFieldError(null)
-    setBusy(true)
-    setNotice(null)
+    flushSync(() => {
+      setBusy(true)
+      setUploadPercent(null)
+      setUploadPhase('starting')
+      setNotice('Starting the cut…')
+    })
     try {
+      void desktopNotify('Preparing clips', 'Clipora is loading this video for clipping.')
       const job = await startCut({
         sourceUrl: linkDraft.trim(),
         sourceName: inspection?.title || 'Video link',
@@ -270,7 +372,9 @@ export function MineWorkspace(): ReactElement {
     } catch (cause) {
       setNotice(cause instanceof AccountError || cause instanceof Error ? cause.message : 'The cut could not be started. Nothing was charged.')
     } finally {
+      startingRef.current = false
       setBusy(false)
+      setUploadPhase(null)
     }
   }
 
@@ -314,15 +418,17 @@ export function MineWorkspace(): ReactElement {
       if (localPath && window.clipora) {
         setNotice(openingLabel)
         const prepared = await prepareLocalClip(localPath)
-        const durationMs = prepared.durationMs ?? Math.max(1000, nugget.endMs - nugget.startMs)
+        const clipDurationMs = Math.max(1_000, nugget.endMs - nugget.startMs)
+        const fullDurationMs = prepared.durationMs ?? clipDurationMs
+        const trimFromSource = fullDurationMs >= Math.max(clipDurationMs, nugget.endMs - 200)
         useEditorStore.getState().loadRange(
           {
             assetId: prepared.id,
             name: nugget.title || prepared.name,
             url: prepared.url,
-            durationMs,
+            durationMs: trimFromSource ? clipDurationMs : fullDurationMs,
             peaks: prepared.peaks,
-            sourceStartMs: 0,
+            sourceStartMs: trimFromSource ? nugget.startMs : 0,
           },
           '/',
           words,
@@ -428,7 +534,11 @@ export function MineWorkspace(): ReactElement {
     <div className="mx-auto flex max-w-5xl flex-col px-8 py-8">
       <header className="text-center">
         <h1 className="text-3xl font-semibold tracking-tight">Start the cut</h1>
-        <p className="mt-2 text-sm text-[#8b93a7]">Paste a video link. Clipora cuts it and brings the finished pieces back here.</p>
+        <p className="mt-2 text-sm text-[#8b93a7]">
+          {sourceMode === 'file'
+            ? 'Choose a video on this Mac. Clipora uploads it, cuts it, and brings the finished pieces back here.'
+            : 'Paste a video link. Clipora cuts it and brings the finished pieces back here.'}
+        </p>
       </header>
 
       <form noValidate className="mt-6 rounded-2xl border border-white/8 bg-[#101624] p-5" onSubmit={(event) => void onMine(event)}>
@@ -436,14 +546,16 @@ export function MineWorkspace(): ReactElement {
           <div className="flex rounded-full bg-[#0c1220] p-1 text-xs font-semibold">
             <button
               type="button"
-              className={sourceMode === 'url' ? 'rounded-full bg-primary px-4 py-1 text-white' : 'rounded-full px-4 py-1 text-[#9aa3b8]'}
+              disabled={cutInFlight}
+              className={sourceMode === 'url' ? 'rounded-full bg-primary px-4 py-1 text-white disabled:opacity-60' : 'rounded-full px-4 py-1 text-[#9aa3b8] disabled:opacity-60'}
               onClick={() => setSourceMode('url')}
             >
               URL
             </button>
             <button
               type="button"
-              className={sourceMode === 'file' ? 'rounded-full bg-primary px-4 py-1 text-white' : 'rounded-full px-4 py-1 text-[#9aa3b8]'}
+              disabled={cutInFlight}
+              className={sourceMode === 'file' ? 'rounded-full bg-primary px-4 py-1 text-white disabled:opacity-60' : 'rounded-full px-4 py-1 text-[#9aa3b8] disabled:opacity-60'}
               onClick={() => setSourceMode('file')}
             >
               LOCAL FILE
@@ -481,8 +593,16 @@ export function MineWorkspace(): ReactElement {
               </span>
             ) : (
               <span className={`liquid-field flex h-11 items-center pr-1 ${fieldError ? 'liquid-invalid' : ''}`}>
-                <button type="button" className="h-full min-w-0 flex-1 truncate px-3 text-left text-sm text-[#d5dbea]" onClick={() => void choose()}>
-                  {busy ? 'Opening…' : (source?.name ?? 'Choose a video on this Mac')}
+                <button type="button" disabled={cutInFlight} className="h-full min-w-0 flex-1 truncate px-3 text-left text-sm text-[#d5dbea] disabled:opacity-60" onClick={() => void choose()}>
+                  {uploadPhase === 'uploading' && uploadPercent != null
+                    ? `Uploading ${uploadPercent}%`
+                    : uploadPhase === 'preparing'
+                      ? 'Preparing…'
+                      : uploadPhase === 'starting'
+                        ? 'Starting…'
+                        : busy
+                          ? 'Opening…'
+                          : (source?.name ?? 'Choose a video on this Mac')}
                 </button>
                 <button
                   type="button"
@@ -598,9 +718,49 @@ export function MineWorkspace(): ReactElement {
           </div>
         ) : null}
 
-        <button type="submit" disabled={busy} className="liquid-action mt-4 flex h-12 w-full items-center justify-center gap-2 text-sm font-semibold text-white disabled:opacity-60">
-          <Sparkles className="size-4" />
-          {busy ? 'Starting the cut…' : `Start the cut (${creditLabel(cost)})`}
+        {uploadPhase ? (
+          <div className="mt-4 rounded-xl border border-primary/30 bg-primary/10 px-3 py-3" aria-live="polite">
+            <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+              <span className="inline-flex items-center gap-2 font-medium text-[#e8eefc]">
+                <Loader2 className="size-3.5 animate-spin text-primary" />
+                {uploadPhase === 'preparing'
+                  ? 'Preparing this recording…'
+                  : uploadPhase === 'starting'
+                    ? 'Starting the cut…'
+                    : 'Uploading recording…'}
+              </span>
+              <span className="font-semibold text-primary">
+                {uploadPhase === 'uploading' && uploadPercent != null ? `${uploadPercent}%` : uploadPhase === 'starting' ? '100%' : '…'}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-black/35">
+              <div
+                className={`h-full rounded-full bg-primary ${uploadPhase === 'preparing' ? 'w-1/3 animate-pulse' : 'transition-[width] duration-150 ease-out'}`}
+                style={uploadPhase === 'preparing' ? undefined : { width: `${uploadPercent ?? 100}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        <button
+          type="submit"
+          disabled={cutInFlight}
+          aria-busy={cutInFlight || undefined}
+          className="liquid-action relative mt-4 flex h-12 w-full items-center justify-center gap-2 overflow-hidden text-sm font-semibold text-white"
+        >
+          {uploadPhase === 'uploading' && uploadPercent != null ? (
+            <span className="pointer-events-none absolute inset-y-0 left-0 bg-white/20" style={{ width: `${uploadPercent}%` }} />
+          ) : null}
+          <span className="relative z-10 inline-flex items-center gap-2">
+            {cutInFlight ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+            {uploadPhase === 'preparing'
+              ? 'Preparing upload…'
+              : uploadPhase === 'uploading' && uploadPercent != null
+                ? `Uploading ${uploadPercent}%`
+                : uploadPhase === 'starting' || cutInFlight
+                  ? 'Starting the cut…'
+                  : `Start the cut (${creditLabel(cost)})`}
+          </span>
         </button>
       </form>
 

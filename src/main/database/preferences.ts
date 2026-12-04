@@ -26,11 +26,25 @@ export function createAppDatabase(sqlite: DatabaseSync): AppDatabase {
   }, { schema })
 }
 
-const preferenceKeys = {
-  sidebarCollapsed: 'sidebarCollapsed',
-  lastOpenedProjectId: 'lastOpenedProjectId',
-  theme: 'theme',
-} as const
+const preferenceDefaults: Preferences = {
+  sidebarCollapsed: false,
+  lastOpenedProjectId: null,
+  theme: 'dark',
+  watchRecordings: false,
+  recordingSource: 'obs',
+  recordingReadyAction: 'wait',
+  recordingOpenIn: 'home',
+  recordingMinSec: 60,
+  recordingMaxSec: 120,
+  obsHost: '127.0.0.1',
+  obsPort: 4455,
+  openAtLogin: false,
+  language: 'English',
+  defaultClipCount: 5,
+  activationKeyHint: null,
+}
+
+const preferenceKeys = Object.keys(preferenceDefaults) as Array<keyof Preferences>
 
 function parseStoredJson(value: string | undefined, fallback: string): unknown {
   return JSON.parse(value ?? fallback) as unknown
@@ -40,16 +54,21 @@ export async function readPreferences(db: AppDatabase): Promise<Preferences> {
   const rows = await db.select().from(preferences).all()
   const values = new Map(rows.map((row) => [row.key, row.value]))
 
-  const parsed = preferencesSchema.safeParse({
-    sidebarCollapsed: parseStoredJson(values.get(preferenceKeys.sidebarCollapsed), 'false'),
-    lastOpenedProjectId: parseStoredJson(values.get(preferenceKeys.lastOpenedProjectId), 'null'),
-    theme: parseStoredJson(values.get(preferenceKeys.theme), '"dark"'),
-  })
+  const raw: Record<string, unknown> = { ...preferenceDefaults }
+  for (const key of preferenceKeys) {
+    const stored = values.get(key)
+    if (stored == null) continue
+    try {
+      raw[key] = parseStoredJson(stored, JSON.stringify(preferenceDefaults[key]))
+    } catch {
+      raw[key] = preferenceDefaults[key]
+    }
+  }
 
+  const parsed = preferencesSchema.safeParse(raw)
   if (!parsed.success) {
     throw new Error('Stored preferences could not be read.')
   }
-
   return parsed.data
 }
 
@@ -59,15 +78,11 @@ export async function writePreferences(db: AppDatabase, patch: PreferencesPatch)
     ...current,
     ...patch,
   }
+  const checked = preferencesSchema.parse(next)
   const updatedAt = Date.now()
 
-  const entries: Array<[string, unknown]> = [
-    [preferenceKeys.sidebarCollapsed, next.sidebarCollapsed],
-    [preferenceKeys.lastOpenedProjectId, next.lastOpenedProjectId],
-    [preferenceKeys.theme, next.theme],
-  ]
-
-  for (const [key, value] of entries) {
+  for (const key of preferenceKeys) {
+    const value = checked[key]
     await db
       .insert(preferences)
       .values({ key, value: JSON.stringify(value), updatedAt })

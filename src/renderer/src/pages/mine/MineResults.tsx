@@ -1,4 +1,4 @@
-import { ChevronDown, Clapperboard, FileText, FolderDown, Loader2, Pause, Play, Quote, Trash2 } from 'lucide-react'
+import { ChevronDown, Clapperboard, FileText, FolderDown, Loader2, Pause, Play, Quote, Send, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { RevealInFolderButton } from '@renderer/components/RevealInFolderButton'
 import { formatClock, formatStamp } from '@renderer/lib/time'
@@ -56,6 +56,7 @@ export function MineResults({
   sourceName,
   mediaUrl,
   onOpen,
+  onPost,
   onQuote,
   onDeleteClip,
   emptyNote,
@@ -73,6 +74,7 @@ export function MineResults({
   sourceName: string
   mediaUrl: string | null
   onOpen: (nugget: Nugget) => void
+  onPost?: (nugget: Nugget) => void
   onQuote?: (nugget: Nugget, source?: 'quote' | 'summary') => void
   onDeleteClip?: (nugget: Nugget) => void
   emptyNote?: string
@@ -140,6 +142,7 @@ export function MineResults({
                 sourceName={sourceName}
                 mediaUrl={playbackUrl(nugget, mediaUrl, localBatch)}
                 onOpen={() => onOpen(nugget)}
+                onPost={onPost ? () => onPost(nugget) : undefined}
                 onQuote={onQuote ? () => onQuote(nugget, 'quote') : undefined}
                 onDelete={onDeleteClip ? () => onDeleteClip(nugget) : undefined}
                 deleting={deletingId === nugget.id}
@@ -167,6 +170,7 @@ export function CutBatchAccordion({
   onView,
   mediaUrl,
   onOpen,
+  onPost,
   onQuote,
   onDeleteClip,
   onSaveBatch,
@@ -185,6 +189,7 @@ export function CutBatchAccordion({
   onView: (view: MineResultView) => void
   mediaUrl: string | null
   onOpen: (nugget: Nugget) => void
+  onPost?: (nugget: Nugget) => void
   onQuote?: (nugget: Nugget, source?: 'quote' | 'summary') => void
   onDeleteClip?: (nugget: Nugget) => void
   onSaveBatch: (job: CutJob) => void
@@ -238,6 +243,7 @@ export function CutBatchAccordion({
                   sourceName={job.sourceName}
                   mediaUrl={mediaUrl}
                   onOpen={onOpen}
+                  onPost={onPost}
                   onQuote={onQuote}
                   onDeleteClip={onDeleteClip}
                   emptyNote={job.failureReason || (job.status === 'completed' ? 'No cuts in this batch.' : `${job.stepMessage} ${job.progress}%`)}
@@ -270,6 +276,7 @@ function ClipCard({
   sourceName,
   mediaUrl,
   onOpen,
+  onPost,
   onQuote,
   onDelete,
   deleting,
@@ -281,6 +288,7 @@ function ClipCard({
   sourceName: string
   mediaUrl: string | null
   onOpen: () => void
+  onPost?: () => void
   onQuote?: () => void
   onDelete?: () => void
   deleting?: boolean
@@ -339,23 +347,36 @@ function ClipCard({
       <p className="mt-2 flex-1 text-xs leading-5 text-[#9aa3b8]">
         {nugget.summary || `${formatClock(nugget.endMs - nugget.startMs)} cut from ${sourceName}, running ${formatStamp(nugget.startMs)} to ${formatStamp(nugget.endMs)}.`}
       </p>
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
           disabled={openingAny}
-          className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-white/10 text-xs hover:border-primary/50 disabled:opacity-60"
+          className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 px-2 text-xs hover:border-primary/50 disabled:opacity-60"
           onClick={onOpen}
         >
           {openingStudio ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Clapperboard className="size-3.5" />}
           {openingStudio ? 'Opening…' : 'Studio'}
         </button>
+        {onPost ? (
+          <button
+            type="button"
+            title="Schedule this cut. Clipora does not publish yet."
+            aria-label="Post to schedule"
+            disabled={openingAny}
+            className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-primary/45 bg-primary/15 px-2 text-xs font-medium text-white hover:bg-primary/25 disabled:opacity-60"
+            onClick={onPost}
+          >
+            <Send className="size-3.5" />
+            Post
+          </button>
+        ) : null}
         {onQuote ? (
           <button
             type="button"
             title="Generate quote graphic"
             aria-label={openingQuote ? 'Opening Quotes' : 'Generate quote graphic'}
             disabled={openingAny}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-[#d5dbea] hover:border-primary/50 hover:text-white disabled:opacity-60"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[#d5dbea] hover:border-primary/50 hover:text-white disabled:opacity-60"
             onClick={onQuote}
           >
             {openingQuote ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Quote className="size-3.5" />}
@@ -367,7 +388,7 @@ function ClipCard({
             title="Delete clip"
             aria-label="Delete clip"
             disabled={deleting || openingAny}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#ff8f75]/30 text-[#ffc2b3] hover:border-[#ff8f75]/60 hover:bg-[#ff8f75]/10 disabled:opacity-50"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#ff8f75]/30 text-[#ffc2b3] hover:border-[#ff8f75]/60 hover:bg-[#ff8f75]/10 disabled:opacity-50"
             onClick={onDelete}
           >
             <Trash2 className="size-3.5" />

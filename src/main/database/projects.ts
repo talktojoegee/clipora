@@ -5,6 +5,7 @@ import {
   type ProjectListQuery,
   type ProjectSummary,
 } from '@shared/schemas/ipc'
+import type { ProjectSessionDocument, ProjectSessionSaveInput } from '@shared/schemas/project-session'
 import {
   createProjectTree,
   duplicateProjectTree,
@@ -12,6 +13,13 @@ import {
   removeProjectTree,
   writeProjectManifest,
 } from '../services/projects/library'
+import {
+  loadProjectSession,
+  rewriteSessionIdentity,
+  saveProjectSession,
+  sessionClipCount,
+  sessionDurationMs,
+} from '../services/projects/session'
 import { projects } from './schema'
 import type { AppDatabase } from './preferences'
 
@@ -119,7 +127,7 @@ export async function duplicateProject(db: AppDatabase, root: string, id: string
       .values({
         id: nextId,
         name,
-        status: 'draft',
+        status: current.clipCount > 0 ? 'ready' : 'draft',
         sourceDurationMs: current.sourceDurationMs,
         clipCount: current.clipCount,
         storagePath,
@@ -128,6 +136,7 @@ export async function duplicateProject(db: AppDatabase, root: string, id: string
         updatedAt: now,
       })
       .run()
+    await rewriteSessionIdentity(storagePath, nextId, name)
   } catch (error) {
     await removeProjectTree(root, storagePath).catch(() => undefined)
     throw error
@@ -156,4 +165,38 @@ export async function deleteProject(db: AppDatabase, root: string, id: string): 
   if (current.storagePath) await removeProjectTree(root, current.storagePath)
   await db.delete(projects).where(eq(projects.id, id)).run()
   return { id }
+}
+
+export async function saveSession(db: AppDatabase, input: ProjectSessionSaveInput): Promise<ProjectSessionDocument> {
+  const current = await requireProject(db, input.id)
+  if (!current.storagePath) throw new Error('This project has no folder on this Mac.')
+  if (current.name !== input.name) {
+    await db.update(projects).set({ name: input.name, updatedAt: Date.now() }).where(eq(projects.id, input.id)).run()
+    const manifest = await readProjectManifest(current.storagePath)
+    await writeProjectManifest(current.storagePath, { ...manifest, name: input.name, updatedAt: Date.now() })
+  }
+  const document = await saveProjectSession(current.storagePath, input)
+  const updatedAt = Date.now()
+  await db
+    .update(projects)
+    .set({
+      name: input.name,
+      status: 'ready',
+      clipCount: sessionClipCount(document),
+      sourceDurationMs: sessionDurationMs(document) || null,
+      updatedAt,
+    })
+    .where(eq(projects.id, input.id))
+    .run()
+  if (current.storagePath) {
+    const manifest = await readProjectManifest(current.storagePath)
+    await writeProjectManifest(current.storagePath, { ...manifest, name: input.name, updatedAt })
+  }
+  return document
+}
+
+export async function loadSession(db: AppDatabase, id: string): Promise<ProjectSessionDocument | null> {
+  const current = await requireProject(db, id)
+  if (!current.storagePath) return null
+  return loadProjectSession(current.storagePath)
 }

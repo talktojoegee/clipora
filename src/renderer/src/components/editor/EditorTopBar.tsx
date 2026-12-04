@@ -4,6 +4,7 @@ import {
   Coins,
   Heart,
   Redo2,
+  Save,
   Smartphone,
   Sparkles,
   Undo2,
@@ -13,6 +14,7 @@ import { ShareModal } from '@renderer/components/editor/ShareModal'
 import { useCloseOnOutside } from '@renderer/components/use-close-on-outside'
 import { Link, useNavigate } from 'react-router-dom'
 import { accountRequest } from '@renderer/services/account-api'
+import { saveCurrentProjectSession } from '@renderer/services/project-session'
 import { useAccountStore } from '@renderer/stores/account-store'
 import { tabLabel, useTabHistory } from '@renderer/stores/tab-history'
 import type { AspectRatio } from '@renderer/data/sample-project'
@@ -48,8 +50,11 @@ export function EditorTopBar({ insetTop }: { insetTop: number }): ReactElement {
   const [magicOpen, setMagicOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveNote, setSaveNote] = useState<string | null>(null)
   const feedbackRoot = useCloseOnOutside(feedbackNote != null, () => setFeedbackNote(null))
   const magicRoot = useCloseOnOutside(magicOpen, () => setMagicOpen(false))
+  const projectId = useEditorStore((state) => state.projectId)
   const token = useAccountStore((state) => state.token)
   const accountCredits = useAccountStore((state) => state.profile?.creditBalance ?? null)
   const macCredits = useMineStore((state) => state.credits)
@@ -79,6 +84,23 @@ export function EditorTopBar({ insetTop }: { insetTop: number }): ReactElement {
   function openCredits(): void {
     pause()
     navigate('/account?section=credits')
+  }
+
+  async function saveProject(): Promise<void> {
+    if (saving) return
+    pause()
+    setMagicOpen(false)
+    setShareOpen(false)
+    setSaveNote(null)
+    setSaving(true)
+    try {
+      const document = await saveCurrentProjectSession()
+      setSaveNote(`Saved “${document.projectName}” on this Mac. Open it anytime from Projects.`)
+    } catch (cause) {
+      setSaveNote(cause instanceof Error ? cause.message : 'This project could not be saved.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -152,6 +174,18 @@ export function EditorTopBar({ insetTop }: { insetTop: number }): ReactElement {
           </div>
           <button
             type="button"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/15 bg-[#14141c] px-3 text-[13px] font-medium text-white transition duration-200 hover:bg-white/8 disabled:opacity-40"
+            disabled={saving}
+            aria-label={projectId ? 'Save project' : 'Save as project'}
+            onClick={() => {
+              void saveProject()
+            }}
+          >
+            <Save className="size-3.5" />
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+          <button
+            type="button"
             className="h-8 rounded-lg bg-primary px-4 text-[13px] font-medium text-white hover:bg-primary-secondary"
             onClick={() => {
               pause()
@@ -163,6 +197,11 @@ export function EditorTopBar({ insetTop }: { insetTop: number }): ReactElement {
           </button>
         </div>
       </div>
+      {saveNote ? (
+        <p className="no-drag pl-16 text-xs text-[#c8c8d4]" role="status">
+          {saveNote}
+        </p>
+      ) : null}
 
       <div className="no-drag flex items-center justify-center gap-2 whitespace-nowrap">
         <div className="flex rounded-full bg-[#14141c] p-0.5" role="group" aria-label="Frame">

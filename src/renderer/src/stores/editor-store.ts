@@ -14,6 +14,7 @@ import { appendMedia as placeMedia, clampPlayhead, cutBefore, detachAudio, group
 import { speechFromLines } from '@renderer/data/speech-lines'
 import { captionDefaults, resolveStyle, textDefaults, type TypeStyle } from '@renderer/data/type-style'
 import type { SpokenLine } from '@shared/schemas/ipc'
+import type { ProjectSessionDocument } from '@shared/schemas/project-session'
 import { formatClock } from '@renderer/lib/time'
 
 interface HistorySnap {
@@ -42,6 +43,7 @@ export interface QuoteSeed {
 }
 
 interface EditorState extends HistorySnap {
+  projectId: string | null
   materials: StudioMaterial[]
   gallery: StudioMaterial[]
   currentTimeMs: number
@@ -72,6 +74,9 @@ interface EditorState extends HistorySnap {
   past: HistorySnap[]
   future: HistorySnap[]
   setProjectName: (name: string) => void
+  bindProject: (id: string | null, name?: string) => void
+  clearSession: () => void
+  applySession: (projectId: string, document: ProjectSessionDocument) => void
   togglePlay: () => void
   pause: () => void
   advance: (deltaMs: number) => void
@@ -172,30 +177,30 @@ function neighborId(segments: TranscriptSegment[], kind: SegmentKind, timeMs: nu
   return (upcoming ?? same[same.length - 1])?.id ?? ''
 }
 
-export const useEditorStore = create<EditorState>((set, get) => ({
-  segments: [],
-  chapters: [],
-  aspect: '9:16',
+const emptyStudio = {
+  segments: [] as TranscriptSegment[],
+  chapters: [] as TimelineChapter[],
+  aspect: '9:16' as AspectRatio,
   projectName: '',
-  background: 'studio',
+  background: 'studio' as StudioBackground,
   captionScale: 17,
   caption: '',
-  clips: [],
+  clips: [] as EditClip[],
   mediaReady: false,
-  materials: [],
-  gallery: [],
+  materials: [] as StudioMaterial[],
+  gallery: [] as StudioMaterial[],
   currentTimeMs: 0,
   playing: false,
   aspectMenuOpen: false,
-  activeTool: null,
+  activeTool: null as EditorTool | null,
   clipWords: emptyWords,
-  quoteSeed: null,
+  quoteSeed: null as QuoteSeed | null,
   selectedId: '',
   selectedGroupId: '',
   query: '',
   showSpeakers: true,
   followCaptions: false,
-  mutedSpeakers: [],
+  mutedSpeakers: [] as string[],
   zoom: 1,
   videoShown: true,
   imageShown: true,
@@ -208,10 +213,86 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   musicMuted: false,
   musicVolume: 70,
   timelineLengthMs: 0,
+  past: [] as HistorySnap[],
+  future: [] as HistorySnap[],
+}
+
+export const useEditorStore = create<EditorState>((set, get) => ({
+  ...emptyStudio,
+  projectId: null,
   returnTo: '/projects',
-  past: [],
-  future: [],
   setProjectName: (projectName) => set({ projectName }),
+  bindProject: (id, name) =>
+    set((state) => ({
+      projectId: id,
+      projectName: name ?? state.projectName,
+    })),
+  clearSession: () =>
+    set((state) => ({
+      ...emptyStudio,
+      projectId: null,
+      returnTo: state.returnTo,
+    })),
+  applySession: (projectId, document) =>
+    set((state) => {
+      const clips = migrateImageClips(
+        document.clips.map((clip) => ({
+          ...clip,
+          posterUrl: clip.posterUrl ?? null,
+          peaks: clip.peaks ?? null,
+        })),
+      )
+      const video = clips.find((clip) => clip.track === 'video')
+      return {
+        ...emptyStudio,
+        projectId,
+        projectName: document.projectName,
+        aspect: document.aspect,
+        background: document.background,
+        captionScale: document.captionScale,
+        caption: document.caption,
+        mediaReady: document.mediaReady,
+        currentTimeMs: document.currentTimeMs,
+        timelineLengthMs: Math.max(document.timelineLengthMs, sequenceEnd(clips)),
+        zoom: document.zoom,
+        videoShown: document.videoShown,
+        imageShown: document.imageShown,
+        audioShown: document.audioShown,
+        captionsShown: document.captionsShown,
+        textShown: document.textShown,
+        videoMuted: document.videoMuted,
+        audioMuted: document.audioMuted,
+        musicShown: document.musicShown,
+        musicMuted: document.musicMuted,
+        musicVolume: document.musicVolume,
+        showSpeakers: document.showSpeakers,
+        followCaptions: document.followCaptions,
+        mutedSpeakers: [...document.mutedSpeakers],
+        clipWords: { ...document.clipWords },
+        clips,
+        segments: document.segments.map((segment) => ({
+          ...segment,
+          style: segment.style as TypeStyle | undefined,
+        })),
+        chapters: document.chapters,
+        materials: document.materials.map((item) => ({
+          ...item,
+          durationMs: item.durationMs ?? null,
+          peaks: item.peaks ?? null,
+          posterUrl: item.posterUrl ?? null,
+        })),
+        gallery: document.gallery.map((item) => ({
+          ...item,
+          durationMs: item.durationMs ?? null,
+          peaks: item.peaks ?? null,
+          posterUrl: item.posterUrl ?? null,
+        })),
+        selectedGroupId: video?.groupId ?? '',
+        selectedId: document.segments[0]?.id ?? '',
+        returnTo: state.returnTo,
+        playing: false,
+      }
+    }),
   togglePlay: () =>
     set((state) => {
       const duration = durationOf(state)
@@ -223,10 +304,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => {
       const duration = durationOf(state)
       const next = state.currentTimeMs + deltaMs
-      if (next >= duration) return { currentTimeMs: clampPlayhead(duration, duration), playing: false }
-      return { currentTimeMs: Math.max(0, next) }
+      if (next >= duration) return { currentTimeMs: Math.round(clampPlayhead(duration, duration)), playing: false }
+      return { currentTimeMs: Math.round(Math.max(0, next)) }
     }),
-  seek: (timeMs) => set((state) => ({ currentTimeMs: clampPlayhead(timeMs, durationOf(state)) })),
+  seek: (timeMs) => set((state) => ({ currentTimeMs: Math.round(clampPlayhead(timeMs, durationOf(state))) })),
   setAspect: (aspect) => set((state) => ({ ...remember(state), aspect })),
   setAspectMenuOpen: (aspectMenuOpen) => set({ aspectMenuOpen }),
   setActiveTool: (tool) => set((state) => ({ activeTool: state.activeTool === tool ? null : tool })),

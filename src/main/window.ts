@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BrowserWindow, session } from 'electron'
 import { APP_NAME } from '@shared/constants/app'
+import { resolveAppIconPath } from './app-icon'
 import { windowChromeFor } from './platform/window-chrome'
 
 let mainWindow: BrowserWindow | null = null
@@ -46,6 +47,7 @@ export function createMainWindow(): BrowserWindow {
 
   installContentSecurityPolicy(isDev)
 
+  const icon = resolveAppIconPath()
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -54,6 +56,7 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#0B0B0F',
     title: APP_NAME,
+    ...(icon ? { icon } : {}),
     autoHideMenuBar: process.platform !== 'darwin',
     titleBarStyle: chrome.titleBarStyle,
     ...(chrome.trafficLightPosition ? { trafficLightPosition: chrome.trafficLightPosition } : {}),

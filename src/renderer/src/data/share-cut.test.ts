@@ -21,6 +21,8 @@ function clip(patch: Partial<EditClip> & Pick<EditClip, 'track' | 'kind' | 'name
 describe('share cut', () => {
   it('keeps an unconnected network on this Mac', () => {
     expect(shareResult('TikTok')).toBe('TikTok is not connected. This cut stays on this Mac.')
+    expect(shareResult('TikTok', true)).toContain('posting access is missing')
+    expect(shareResult('TikTok', true, true)).toContain('connected for posting')
   })
 
   it('saves one picture and refuses a joined timeline', () => {

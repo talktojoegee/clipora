@@ -1,6 +1,7 @@
 import { app, BrowserWindow, protocol } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME } from '@shared/constants/app'
+import { applyAppIcon } from './app-icon'
 import { registerIpc } from './ipc/register'
 import { installApplicationMenu } from './menu'
 import { startDesktopRuntime } from './runtime'
@@ -15,6 +16,7 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+process.title = APP_NAME
 app.setName(APP_NAME)
 app.setPath('userData', join(app.getPath('appData'), APP_NAME))
 
@@ -31,6 +33,7 @@ if (!hasLock) {
   })
 
   void app.whenReady().then(() => {
+    applyAppIcon()
     installMediaProtocol()
     const runtime = startDesktopRuntime()
     registerIpc({

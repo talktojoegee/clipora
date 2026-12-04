@@ -18,7 +18,18 @@ export function mediaKind(filePath: string): 'video' | 'image' | 'audio' | null 
 export function registerImportedFile(filePath: string): { id: string; url: string; kind: 'video' | 'image' | 'audio' } | null {
   const kind = mediaKind(filePath)
   if (!kind || !existsSync(filePath)) return null
+  for (const [existingId, existingPath] of files) {
+    if (existingPath === filePath) return { id: existingId, url: `clipora-media://${existingId}/${kind}`, kind }
+  }
   const id = randomUUID()
+  files.set(id, filePath)
+  return { id, url: `clipora-media://${id}/${kind}`, kind }
+}
+
+/** Rehydrate a stable asset id after opening a saved project. */
+export function registerFileAt(id: string, filePath: string): { id: string; url: string; kind: 'video' | 'image' | 'audio' } | null {
+  const kind = mediaKind(filePath)
+  if (!kind || !existsSync(filePath) || !id.trim()) return null
   files.set(id, filePath)
   return { id, url: `clipora-media://${id}/${kind}`, kind }
 }

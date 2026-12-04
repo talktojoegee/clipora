@@ -174,7 +174,7 @@ export function VideoStage(): ReactElement {
       if (!Number.isFinite(timeline)) return null
       const duration = sequenceEnd(state.clips)
       const next = clampPlayhead(timeline, duration)
-      if (next > state.currentTimeMs + 80) useEditorStore.setState({ currentTimeMs: next })
+      if (next > state.currentTimeMs + 80) useEditorStore.setState({ currentTimeMs: Math.round(next) })
       return next
     }
 
@@ -231,7 +231,7 @@ export function VideoStage(): ReactElement {
         if (Number.isFinite(timeline) && Math.abs(drift) > 350) {
           if (drift > 0) {
             // Media kept running while RAF was paused (background window) — catch the playhead up.
-            useEditorStore.setState({ currentTimeMs: clampPlayhead(timeline, duration) })
+            useEditorStore.setState({ currentTimeMs: Math.round(clampPlayhead(timeline, duration)) })
             syncMusicBed(clampPlayhead(timeline, duration), heard, true)
             lastStamp = stamp
             frame = requestAnimationFrame(tick)
@@ -260,7 +260,7 @@ export function VideoStage(): ReactElement {
           }
           if (duration > clipEnd + 40) {
             video.pause()
-            useEditorStore.setState({ currentTimeMs: clampPlayhead(clipEnd, duration) })
+            useEditorStore.setState({ currentTimeMs: Math.round(clampPlayhead(clipEnd, duration)) })
             syncMusicBed(clampPlayhead(clipEnd, duration), heard, false)
             lastStamp = stamp
             frame = requestAnimationFrame(tick)
@@ -270,7 +270,7 @@ export function VideoStage(): ReactElement {
           useEditorStore.getState().seek(clampPlayhead(clipEnd, duration))
           return
         }
-        const playhead = clampPlayhead(timeline, duration)
+        const playhead = Math.round(clampPlayhead(timeline, duration))
         useEditorStore.setState({ currentTimeMs: playhead })
         syncMusicBed(playhead, heard, true)
         lastStamp = stamp
@@ -293,7 +293,7 @@ export function VideoStage(): ReactElement {
         useEditorStore.getState().seek(clampPlayhead(duration, duration))
         return
       }
-      useEditorStore.setState({ currentTimeMs: next })
+      useEditorStore.setState({ currentTimeMs: Math.round(next) })
       syncMusicBed(next, heard, false)
       frame = requestAnimationFrame(tick)
     }

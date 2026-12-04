@@ -13,9 +13,15 @@ export function handleIpc<TSchema extends ZodType, TResult>(
       const issue = parsed.error.issues[0]
       const path = issue?.path?.length ? issue.path.join('.') : 'request'
       const detail = issue?.message ? `${path}: ${issue.message}` : 'The request was rejected.'
+      const friendly =
+        issue?.code === 'invalid_type' && issue.expected === 'integer'
+          ? 'This project could not be saved because a timeline value was not a whole number. Try Save again.'
+          : detail.includes('rejected')
+            ? detail
+            : `The request was rejected (${detail}).`
       return {
         ok: false,
-        error: { code: 'invalid-payload', message: detail.includes('rejected') ? detail : `The request was rejected (${detail}).` },
+        error: { code: 'invalid-payload', message: friendly },
       }
     }
 

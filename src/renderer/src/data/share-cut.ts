@@ -14,7 +14,13 @@ export type DownloadPlan =
   | { kind: 'file'; clip: EditClip; detail: string }
   | { kind: 'blocked'; detail: string }
 
-export function shareResult(platformName: string): string {
+export function shareResult(platformName: string, connected = false, canPublish = false): string {
+  if (connected && canPublish) {
+    return `${platformName} is connected for posting. Use Schedule to send the cut while Clipora is open.`
+  }
+  if (connected) {
+    return `${platformName} is saved on this Mac, but posting access is missing. Reconnect and authorize posting.`
+  }
   return `${platformName} is not connected. This cut stays on this Mac.`
 }
 

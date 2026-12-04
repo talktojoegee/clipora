@@ -85,6 +85,7 @@ interface MineState {
   tourStep: number | null
   supportOpen: boolean
   reconnectOpen: boolean
+  scheduleSeedId: string | null
   setClipCount: (clipCount: number) => void
   setMinSec: (minSec: number) => void
   setMaxSec: (maxSec: number) => void
@@ -99,6 +100,7 @@ interface MineState {
   setNotice: (notice: string | null) => void
   setSupportOpen: (supportOpen: boolean) => void
   setReconnectOpen: (reconnectOpen: boolean) => void
+  setScheduleSeedId: (scheduleSeedId: string | null) => void
   startTour: () => void
   advanceTour: () => void
   rememberSource: (source: MineSource) => void
@@ -130,6 +132,7 @@ const opening = {
   tourStep: null,
   supportOpen: false,
   reconnectOpen: false,
+  scheduleSeedId: null,
 }
 
 export function durationLabel(sec: number): string {
@@ -156,6 +159,7 @@ export const useMineStore = create<MineState>((set, get) => ({
   setNotice: (notice) => set({ notice }),
   setSupportOpen: (supportOpen) => set({ supportOpen }),
   setReconnectOpen: (reconnectOpen) => set({ reconnectOpen }),
+  setScheduleSeedId: (scheduleSeedId) => set({ scheduleSeedId }),
   startTour: () => set({ tourStep: 0, supportOpen: false, reconnectOpen: false }),
   advanceTour: () =>
     set((state) => ({ tourStep: state.tourStep == null || state.tourStep >= 4 ? null : state.tourStep + 1 })),

@@ -1,14 +1,10 @@
 import {
-  BookOpen,
   Clapperboard,
-  CalendarDays,
   Clock,
   Coins,
   CreditCard,
-  Download,
   FolderOpen,
   House,
-  Radio,
   LogIn,
   LogOut,
   Phone,
@@ -19,21 +15,19 @@ import {
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { cn } from '@renderer/lib/utils'
+import { AppToasts } from '@renderer/components/AppToasts'
 import { TabBack } from '@renderer/components/TabBack'
 import { accountOrigin, accountRequest } from '@renderer/services/account-api'
 import { useAccountStore } from '@renderer/stores/account-store'
 import { useMineStore } from '@renderer/stores/mine-store'
+import { useToastStore } from '@renderer/stores/toast-store'
 
 const links = [
   { to: '/', label: 'Home', icon: House, end: true },
-  { to: '/creator', label: 'Content Creator', icon: CalendarDays, end: true },
-  { to: '/downloader', label: 'Downloader', icon: Download, end: false },
   { to: '/account', label: 'Profile', icon: UserRound, end: false },
   { to: '/subscription', label: 'Subscription', icon: CreditCard, end: false },
-  { to: '/tutorial', label: 'Tutorial', icon: BookOpen, end: false },
   { to: '/settings', label: 'Settings', icon: Settings, end: false },
   { to: '/studio', label: 'Studio', icon: Clapperboard, end: true },
-  { to: '/obs', label: 'OBS', icon: Radio, end: true },
   { to: '/projects', label: 'Projects', icon: FolderOpen, end: true },
 ]
 
@@ -102,6 +96,14 @@ export function MineShell(): ReactElement {
       alive = false
     }
   }, [token, profile?.id, setProfile])
+
+  useEffect(() => {
+    const desktop = window.clipora
+    if (!desktop?.app.onToast) return
+    return desktop.app.onToast((payload) => {
+      useToastStore.getState().push(payload.title, payload.body)
+    })
+  }, [])
 
   async function contactSupport(): Promise<void> {
     if (!supportConnected) {
@@ -258,6 +260,7 @@ export function MineShell(): ReactElement {
           {supportConnected ? 'WhatsApp could not be opened from here.' : 'Support is not connected. There is no inbox or phone line in this build.'}
         </Dialog>
       ) : null}
+      <AppToasts />
     </div>
   )
 }

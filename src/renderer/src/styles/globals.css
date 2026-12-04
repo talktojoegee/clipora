@@ -137,12 +137,20 @@ textarea[aria-invalid='true'] {
     box-shadow 180ms ease;
 }
 
-.liquid-action:hover {
+.liquid-action:hover:not(:disabled) {
   filter: brightness(1.06);
 }
 
-.liquid-action:active {
+.liquid-action:active:not(:disabled) {
   transform: scale(0.985);
+}
+
+.liquid-action:disabled {
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 @keyframes liquid-in {

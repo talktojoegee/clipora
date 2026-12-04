@@ -1,11 +1,9 @@
 import { X } from 'lucide-react'
 import { useEffect, useState, type ReactElement } from 'react'
 import { RevealInFolderButton } from '@renderer/components/RevealInFolderButton'
-import { downloadPlan, sharePlatforms, shareResult } from '@renderer/data/share-cut'
+import { downloadPlan } from '@renderer/data/share-cut'
 import { sequenceEnd } from '@renderer/data/timeline-edits'
 import { formatClock } from '@renderer/lib/time'
-import { cn } from '@renderer/lib/utils'
-import { PlatformMark } from '@renderer/pages/mine/creator-controls'
 import { saveStudioCut } from '@renderer/services/compose-export'
 import { saveClipFile } from '@renderer/services/save-file'
 import { useBrandStore } from '@renderer/stores/brand-store'
@@ -31,7 +29,6 @@ export function ShareModal({ onClose }: { onClose: () => void }): ReactElement {
   const musicShown = useEditorStore((state) => state.musicShown)
   const musicMuted = useEditorStore((state) => state.musicMuted)
   const brand = useBrandStore((state) => state.brand)
-  const [destination, setDestination] = useState<(typeof sharePlatforms)[number]['id'] | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [savedPath, setSavedPath] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -97,12 +94,6 @@ export function ShareModal({ onClose }: { onClose: () => void }): ReactElement {
     }
   }
 
-  function share(): void {
-    const platform = sharePlatforms.find((item) => item.id === destination)
-    setSavedPath(null)
-    setNote(platform ? shareResult(platform.name) : 'Choose an account first.')
-  }
-
   return (
     <div
       className="no-drag fixed inset-0 z-50 grid place-items-center bg-black/65 p-6"
@@ -160,30 +151,6 @@ export function ShareModal({ onClose }: { onClose: () => void }): ReactElement {
               ))}
             </ul>
           )}
-
-          <h3 className="mt-5 text-xs font-medium tracking-wide text-[#8d8d9c]">CONNECTED ACCOUNTS</h3>
-          <div className="mt-2 space-y-1" role="radiogroup" aria-label="Connected accounts">
-            {sharePlatforms.map((platform) => {
-              const selected = destination === platform.id
-              return (
-                <button
-                  key={platform.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  className={cn(
-                    'flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left',
-                    selected ? 'border-primary/50 bg-primary/15 text-white' : 'border-white/10 text-[#d5dbea] hover:bg-white/5',
-                  )}
-                  onClick={() => setDestination(platform.id)}
-                >
-                  <PlatformMark id={platform.id} />
-                  <span className="min-w-0 flex-1 text-sm">{platform.name}</span>
-                  <span className="text-[11px] text-[#8d8d9c]">Not connected</span>
-                </button>
-              )
-            })}
-          </div>
           <p className="mt-4 text-xs leading-5 text-[#a3a3b5]">{plan.detail}</p>
         </div>
         <footer className="border-t border-white/8 px-5 py-4">
@@ -193,24 +160,14 @@ export function ShareModal({ onClose }: { onClose: () => void }): ReactElement {
               {savedPath ? <RevealInFolderButton path={savedPath} /> : null}
             </div>
           ) : null}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              className="h-10 rounded-xl border border-white/15 text-sm font-medium text-white enabled:hover:bg-white/6 disabled:opacity-50"
-              disabled={busy}
-              onClick={() => void download()}
-            >
-              Download
-            </button>
-            <button
-              type="button"
-              className="h-10 rounded-xl bg-primary text-sm font-medium text-white enabled:hover:bg-primary-secondary disabled:opacity-50"
-              disabled={busy}
-              onClick={share}
-            >
-              Share
-            </button>
-          </div>
+          <button
+            type="button"
+            className="h-10 w-full rounded-xl bg-primary text-sm font-medium text-white enabled:hover:bg-primary-secondary disabled:opacity-50"
+            disabled={busy}
+            onClick={() => void download()}
+          >
+            Download
+          </button>
         </footer>
       </section>
     </div>

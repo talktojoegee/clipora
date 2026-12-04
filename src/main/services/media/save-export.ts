@@ -1,7 +1,17 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile, copyFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
+
+export const CUT_UPLOAD_EXTENSIONS = ['mp4', 'mov', 'webm'] as const
+
+export function cutUploadExtension(path: string): string {
+  return extname(path).replace(/^\./, '').toLowerCase()
+}
+
+export function needsCutUploadConvert(path: string): boolean {
+  return !(CUT_UPLOAD_EXTENSIONS as readonly string[]).includes(cutUploadExtension(path))
+}
 
 export function safeDownloadName(name: string, extension: string): string {
   const cleaned = name
@@ -180,6 +190,59 @@ export async function writeTrimmedFile(
       throw new Error('FFmpeg could not write this cut. Nothing was saved.')
     }
   }
+}
+
+export async function writeCutUploadMp4(
+  ffmpegPath: string,
+  inputPath: string,
+): Promise<{ path: string; name: string; converted: boolean }> {
+  const originalName = basename(inputPath)
+  if (!needsCutUploadConvert(inputPath)) {
+    return { path: inputPath, name: originalName, converted: false }
+  }
+  const stem = basename(inputPath, extname(inputPath)).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'video'
+  const dir = await mkdtemp(join(tmpdir(), 'clipora-cut-upload-'))
+  const outputPath = join(dir, `${stem}.mp4`)
+  const uploadName = `${stem}.mp4`
+  try {
+    await runFfmpeg(
+      ffmpegPath,
+      ['-y', '-i', inputPath, '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-movflags', '+faststart', outputPath],
+      600_000,
+    )
+  } catch {
+    await unlink(outputPath).catch(() => undefined)
+    try {
+      await runFfmpeg(
+        ffmpegPath,
+        [
+          '-y',
+          '-i',
+          inputPath,
+          '-map',
+          '0:v:0',
+          '-map',
+          '0:a:0?',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'veryfast',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-movflags',
+          '+faststart',
+          outputPath,
+        ],
+        600_000,
+      )
+    } catch {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      throw new Error('This recording could not be converted to MP4 for the cut. Nothing was started.')
+    }
+  }
+  return { path: outputPath, name: uploadName, converted: true }
 }
 
 function composeFailureMessage(raw: string): string {
