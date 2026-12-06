@@ -65,11 +65,13 @@ import { cliporaNotify, setNotifyBroadcast } from '../services/notify'
 import { readPreferences, writePreferences, type AppDatabase } from '../database/preferences'
 import { createCredentialStore } from '../platform/credential-store'
 import { selectVideos } from '../services/dialog/select-videos'
+import { thisDevice } from '../platform/device-label'
 import { inspectFfmpeg } from '../services/media/ffmpeg-service'
 import { probeDuration, probePeaks } from '../services/media/media-probe'
 import { importedFilePath, mediaKind, registerImportedFile } from '../services/media/media-protocol'
 import {
   copySourceFile,
+  needsCutUploadConvert,
   safeDownloadName,
   withTempOverlayDir,
   writeBase64File,
@@ -271,9 +273,9 @@ export function registerIpc(runtime: IpcRuntime): void {
     for (const filePath of paths) {
       const kind = mediaKind(filePath)
       if (!kind) throw new Error('Choose a video (MP4, MOV, MKV, WebM, AVI, or M4V), an image (PNG, JPG, WEBP, or GIF), or an MP3.')
-      if (!existsSync(filePath)) throw new Error('That file is no longer on this Mac.')
+      if (!existsSync(filePath)) throw new Error(`That file is no longer on ${thisDevice()}.`)
       const registered = registerImportedFile(filePath)
-      if (!registered) throw new Error('That file is no longer on this Mac.')
+      if (!registered) throw new Error(`That file is no longer on ${thisDevice()}.`)
       const stats = statSync(filePath)
       const [durationMs, peaks] =
         kind === 'image'
@@ -294,14 +296,16 @@ export function registerIpc(runtime: IpcRuntime): void {
   })
 
   handleIpc(IpcChannels.mediaPrepareCutUpload, prepareCutUploadSchema, async ({ path }) => {
-    if (!existsSync(path)) throw new Error('That file is no longer on this Mac.')
+    if (!existsSync(path)) throw new Error(`That file is no longer on ${thisDevice()}.`)
     const kind = mediaKind(path)
     if (kind !== 'video') throw new Error('Choose a video file before starting the cut.')
     const tools = inspectFfmpeg()
-    if (!tools.ffmpegPath) {
-      throw new Error('FFmpeg is not on this Mac, so MKV and other containers cannot be converted for the cut. Use an MP4, MOV, or WebM file.')
+    if (needsCutUploadConvert(path) && !tools.ffmpegPath) {
+      throw new Error(
+        `FFmpeg is missing from this Clipora install, so MKV and other containers cannot be converted for the cut. Reinstall Clipora, or use an MP4, MOV, or WebM file.`,
+      )
     }
-    const converted = await writeCutUploadMp4(tools.ffmpegPath, path)
+    const converted = await writeCutUploadMp4(tools.ffmpegPath ?? '', path)
     const registered = registerImportedFile(converted.path)
     if (!registered) throw new Error('The converted recording could not be opened. Nothing was started.')
     return {
@@ -324,7 +328,7 @@ export function registerIpc(runtime: IpcRuntime): void {
 
   handleIpc(IpcChannels.mediaExportCut, exportCutSchema, async ({ assetId, suggestedName, sourceStartMs, durationMs }) => {
     const source = importedFilePath(assetId)
-    if (!source) throw new Error('That file is no longer on this Mac. Nothing was saved.')
+    if (!source) throw new Error(`That file is no longer on ${thisDevice()}. Nothing was saved.`)
     const kind = mediaKind(source)
     if (!kind) throw new Error('That file cannot be saved.')
     const extension = kind === 'image' ? extname(source).replace(/^\./, '') || 'png' : kind === 'audio' ? 'mp3' : 'mp4'
@@ -335,23 +339,23 @@ export function registerIpc(runtime: IpcRuntime): void {
       return { path }
     }
     const tools = inspectFfmpeg()
-    if (!tools.ffmpegPath) throw new Error('FFmpeg is not on this Mac, so this cut cannot be written. Nothing was saved.')
+    if (!tools.ffmpegPath) throw new Error('FFmpeg is missing from this Clipora install, so this cut cannot be written. Reinstall Clipora.')
     await writeTrimmedFile(tools.ffmpegPath, source, path, sourceStartMs, durationMs, kind === 'audio' ? 'audio' : 'video')
     return { path }
   })
 
   handleIpc(IpcChannels.mediaComposeCut, composeCutSchema, async (input) => {
     const source = importedFilePath(input.assetId)
-    if (!source) throw new Error('That file is no longer on this Mac. Nothing was saved.')
+    if (!source) throw new Error(`That file is no longer on ${thisDevice()}. Nothing was saved.`)
     const kind = mediaKind(source)
     if (kind !== 'video') throw new Error('Only a video cut can be composed with brand and captions.')
     const tools = inspectFfmpeg()
-    if (!tools.ffmpegPath) throw new Error('FFmpeg is not on this Mac, so this cut cannot be written. Nothing was saved.')
+    if (!tools.ffmpegPath) throw new Error('FFmpeg is missing from this Clipora install, so this cut cannot be written. Reinstall Clipora.')
 
     let musicPath: string | undefined
     if (input.music) {
       musicPath = importedFilePath(input.music.assetId) ?? undefined
-      if (!musicPath) throw new Error('The music file is no longer on this Mac. Nothing was saved.')
+      if (!musicPath) throw new Error(`The music file is no longer on ${thisDevice()}. Nothing was saved.`)
     }
 
     const path = await chooseSavePath(runtime, safeDownloadName(input.suggestedName, 'mp4'), 'mp4')
@@ -407,7 +411,7 @@ export function registerIpc(runtime: IpcRuntime): void {
   handleIpc(IpcChannels.mediaSaveRemote, saveRemoteSchema, async ({ batchId, fileName, url }) => {
     const parsed = new URL(url)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error('This cut could not be downloaded to this Mac.')
+      throw new Error(`This cut could not be downloaded to ${thisDevice()}.`)
     }
     const path = await saveRemoteToLibrary(cliporaRoot, batchId, fileName, url)
     return { path }
@@ -415,7 +419,7 @@ export function registerIpc(runtime: IpcRuntime): void {
 
   handleIpc(IpcChannels.mediaExtractAudio, extractAudioSchema, async ({ batchId, fileName, sourcePath }) => {
     const tools = inspectFfmpeg()
-    if (!tools.ffmpegPath) throw new Error('FFmpeg is not on this Mac, so the audio could not be written.')
+    if (!tools.ffmpegPath) throw new Error('FFmpeg is missing from this Clipora install, so the audio could not be written. Reinstall Clipora.')
     const path = await extractAudioToLibrary(tools.ffmpegPath, cliporaRoot, batchId, fileName, sourcePath)
     return { path }
   })
@@ -427,9 +431,9 @@ export function registerIpc(runtime: IpcRuntime): void {
 
   handleIpc(IpcChannels.mediaGenerateCaptions, captionsGenerateSchema, async ({ assetId, apiBase, token }) => {
     const filePath = importedFilePath(assetId)
-    if (!filePath) throw new Error('That video is no longer available on this Mac. Nothing was transcribed.')
+    if (!filePath) throw new Error(`That video is no longer available on ${thisDevice()}. Nothing was transcribed.`)
     const tools = inspectFfmpeg()
-    if (!tools.ffmpegPath) throw new Error('FFmpeg was not found on this Mac, so the speech could not be read. Nothing was transcribed.')
+    if (!tools.ffmpegPath) throw new Error('FFmpeg is missing from this Clipora install, so the speech could not be read. Reinstall Clipora.')
     const origin = new URL(apiBase)
     if (origin.protocol !== 'http:' && origin.protocol !== 'https:') throw new Error('Clipora accounts are not reachable. Nothing was transcribed.')
     const audio = await extractSpeech(tools.ffmpegPath, filePath)

@@ -11,3 +11,5 @@ screens
 .env
 .env.*
 !.env.example
+resources/ffmpeg/**
+!resources/ffmpeg/README.md

@@ -14,11 +14,19 @@ asar: true
 mac:
   category: public.app-category.video
   icon: build/icon.icns
+  # Ad-hoc sign the whole bundle when no Developer ID is available.
+  # Without this, Electron's partial linker signature makes Gatekeeper report the app as "damaged".
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
   target:
     - target: dmg
       arch:
         - arm64
   darkModeSupport: true
+  extraResources:
+    - from: resources/ffmpeg/darwin-${arch}
+      to: ffmpeg
 dmg:
   title: Clipora
 win:
@@ -29,6 +37,9 @@ win:
       arch:
         - x64
         - arm64
+  extraResources:
+    - from: resources/ffmpeg/win32-${arch}
+      to: ffmpeg
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
@@ -40,3 +51,6 @@ linux:
   target:
     - AppImage
   category: Video
+  extraResources:
+    - from: resources/ffmpeg/linux-${arch}
+      to: ffmpeg

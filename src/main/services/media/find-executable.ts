@@ -1,4 +1,5 @@
 import { accessSync, constants } from 'node:fs'
+import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
 function isExecutable(file: string, platform: NodeJS.Platform): boolean {
@@ -8,6 +9,36 @@ function isExecutable(file: string, platform: NodeJS.Platform): boolean {
   } catch {
     return false
   }
+}
+
+/** Extra dirs GUI apps often miss when PATH is the stripped system PATH. */
+export function extraBinaryDirs(platform: NodeJS.Platform = process.platform): string[] {
+  if (platform === 'win32') {
+    const home = process.env.USERPROFILE || homedir()
+    const local = process.env.LOCALAPPDATA
+    const programFiles = process.env.ProgramFiles
+    const programFilesX86 = process.env['ProgramFiles(x86)']
+    return [
+      local ? join(local, 'Microsoft', 'WinGet', 'Links') : null,
+      home ? join(home, 'scoop', 'shims') : null,
+      programFiles ? join(programFiles, 'ffmpeg', 'bin') : null,
+      programFilesX86 ? join(programFilesX86, 'ffmpeg', 'bin') : null,
+      'C:\\ffmpeg\\bin',
+      'C:\\ProgramData\\chocolatey\\bin',
+    ].filter((value): value is string => Boolean(value))
+  }
+  if (platform === 'darwin') {
+    return ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin']
+  }
+  return ['/usr/bin', '/usr/local/bin']
+}
+
+export function resolveSearchPath(
+  pathEnv: string | undefined = process.env.PATH || process.env.Path,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const parts = [...(pathEnv ? pathEnv.split(delimiter) : []), ...extraBinaryDirs(platform)]
+  return [...new Set(parts.filter(Boolean))].join(delimiter)
 }
 
 export function findExecutable(

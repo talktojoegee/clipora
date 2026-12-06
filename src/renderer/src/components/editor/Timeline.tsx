@@ -487,7 +487,7 @@ function OverlayLane({
   const empty =
     kind === 'text'
       ? 'No text on this cut. Add a line from the Text tool, then drag or trim it here.'
-      : 'No captions on this cut. Generate captions reads the speech, or add a line yourself.'
+      : 'No captions on this cut. Add a line from the Captions tool, then drag or trim it here.'
 
   if (items.length === 0) {
     return (

@@ -36,6 +36,7 @@ export function startCut(body: {
   skipIntro: boolean
   maxShorts: number
   maxSec: number
+  captionsEnabled: boolean
 }): Promise<CutJob> {
   return accountRequest<CutJob>('/api/me/cuts', { method: 'POST', body })
 }
@@ -51,6 +52,7 @@ export async function startCutFile(input: {
   skipIntro: boolean
   maxShorts: number
   maxSec: number
+  captionsEnabled: boolean
   onProgress?: (percent: number) => void
 }): Promise<CutJob> {
   const state = useAccountStore.getState()
@@ -67,6 +69,7 @@ export async function startCutFile(input: {
   form.append('skipIntro', input.skipIntro ? 'true' : 'false')
   form.append('maxShorts', String(input.maxShorts))
   form.append('maxSec', String(input.maxSec))
+  form.append('captionsEnabled', input.captionsEnabled ? 'true' : 'false')
 
   const send = (auth: string): Promise<{ status: number; payload: { ok?: boolean; data?: CutJob; error?: string } | null }> =>
     new Promise((resolve, reject) => {

@@ -11,8 +11,46 @@ interface PreviewBarProps {
   layout?: 'overlay' | 'inline'
 }
 
+const YT_EMBED_ORIGIN = 'https://www.youtube.com'
+const YT_EMBED_ALT_ORIGIN = 'https://www.youtube-nocookie.com'
+const YT_WIDGET_ID = 1
+
+function youtubeEmbedSrc(id: string): string {
+  const params = new URLSearchParams({
+    enablejsapi: '1',
+    rel: '0',
+    modestbranding: '1',
+    playsinline: '1',
+    controls: '1',
+    fs: '0',
+  })
+  // file:// / app:// origins make YouTube refuse the player; only pass real http(s) parents.
+  if (typeof window !== 'undefined') {
+    const origin = window.location.origin
+    if (origin.startsWith('http://') || origin.startsWith('https://')) {
+      params.set('origin', origin)
+    }
+  }
+  return `${YT_EMBED_ORIGIN}/embed/${id}?${params}`
+}
+
 function postToYouTube(frame: HTMLIFrameElement | null, func: string, args: unknown[] = []): void {
-  frame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube-nocookie.com')
+  if (!frame?.contentWindow) return
+  const payload = JSON.stringify({
+    event: 'command',
+    func,
+    args,
+    id: YT_WIDGET_ID,
+    channel: 'widget',
+  })
+  frame.contentWindow.postMessage(payload, YT_EMBED_ORIGIN)
+  frame.contentWindow.postMessage(payload, YT_EMBED_ALT_ORIGIN)
+}
+
+function listenToYouTube(frame: HTMLIFrameElement | null): void {
+  if (!frame?.contentWindow) return
+  const payload = JSON.stringify({ event: 'listening', id: YT_WIDGET_ID, channel: 'widget' })
+  frame.contentWindow.postMessage(payload, '*')
 }
 
 export function PreviewBar({
@@ -39,17 +77,32 @@ export function PreviewBar({
   useEffect(() => {
     if (!youtubeId) return
     function onMessage(event: MessageEvent): void {
-      if (event.origin !== 'https://www.youtube-nocookie.com' && event.origin !== 'https://www.youtube.com') return
-      let payload: { event?: string; info?: number } | null = null
+      if (event.origin !== YT_EMBED_ORIGIN && event.origin !== YT_EMBED_ALT_ORIGIN) return
+      let payload: { event?: string; info?: number | { currentTime?: number; playerState?: number } } | null = null
       try {
-        payload = typeof event.data === 'string' ? JSON.parse(event.data) as { event?: string; info?: number } : event.data as { event?: string; info?: number }
+        payload =
+          typeof event.data === 'string'
+            ? (JSON.parse(event.data) as typeof payload)
+            : (event.data as typeof payload)
       } catch {
         return
       }
       if (!payload || typeof payload !== 'object') return
-      if (payload.event === 'onReady') setReady(true)
-      if (payload.event === 'infoDelivery' && typeof payload.info === 'number') {
-        setPosition(Math.round(payload.info * 1000))
+      if (payload.event === 'onReady') {
+        setReady(true)
+        listenToYouTube(frameRef.current)
+      }
+      if (payload.event === 'initialDelivery' || payload.event === 'onReady') setReady(true)
+      if (payload.event === 'infoDelivery') {
+        const info = payload.info
+        if (typeof info === 'number') setPosition(Math.round(info * 1000))
+        else if (info && typeof info === 'object') {
+          if (typeof info.currentTime === 'number') setPosition(Math.round(info.currentTime * 1000))
+          if (typeof info.playerState === 'number') {
+            if (info.playerState === 1) setPlaying(true)
+            if (info.playerState === 2 || info.playerState === 0) setPlaying(false)
+          }
+        }
       }
       if (payload.event === 'onStateChange') {
         if (payload.info === 1) setPlaying(true)
@@ -104,6 +157,7 @@ export function PreviewBar({
       setPlaying(false)
       return
     }
+    listenToYouTube(frameRef.current)
     postToYouTube(frameRef.current, 'seekTo', [position / 1000, true])
     postToYouTube(frameRef.current, 'playVideo')
     setPlaying(true)
@@ -124,10 +178,8 @@ export function PreviewBar({
     ? 'overflow-hidden rounded-xl border border-white/10 bg-black'
     : 'absolute bottom-4 left-1/2 z-20 w-[min(440px,92%)] -translate-x-1/2 rounded-2xl border border-white/10 bg-[#171d2e]/95 px-4 py-3 shadow-2xl backdrop-blur'
 
-  const origin = typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''
-  const embed = youtubeId
-    ? `https://www.youtube-nocookie.com/embed/${youtubeId}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${origin}`
-    : null
+  const embed = youtubeId ? youtubeEmbedSrc(youtubeId) : null
+  const poster = youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : null
 
   return (
     <div className={shell}>
@@ -146,20 +198,30 @@ export function PreviewBar({
             onPause={() => setPlaying(false)}
           />
         ) : embed ? (
-          <iframe
-            ref={frameRef}
-            key={youtubeId ?? 'yt'}
-            title="Video preview"
-            className="aspect-video w-full bg-black"
-            src={embed}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-            referrerPolicy="strict-origin-when-cross-origin"
-            allowFullScreen
-            onLoad={() => {
-              setReady(true)
-              frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*')
-            }}
-          />
+          <div className="relative aspect-video w-full bg-black">
+            {poster ? (
+              <img
+                src={poster}
+                alt=""
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                decoding="async"
+              />
+            ) : null}
+            <iframe
+              ref={frameRef}
+              key={youtubeId ?? 'yt'}
+              title="Video preview"
+              className="absolute inset-0 h-full w-full bg-transparent"
+              src={embed}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allowFullScreen
+              onLoad={() => {
+                setReady(true)
+                listenToYouTube(frameRef.current)
+              }}
+            />
+          </div>
         ) : null
       ) : mediaUrl ? (
         <video
@@ -179,7 +241,7 @@ export function PreviewBar({
           allow="autoplay; encrypted-media"
           onLoad={() => {
             setReady(true)
-            frameRef.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*')
+            listenToYouTube(frameRef.current)
           }}
         />
       ) : null}

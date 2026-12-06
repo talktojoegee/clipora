@@ -209,6 +209,7 @@ export function CutBatchAccordion({
       {jobs.map((job) => {
         const open = expandedId === job.id
         const local = localBatches[job.id] ?? null
+        const revealPath = local ? batchFolderPath(local) : null
         return (
           <li key={job.id} className="overflow-hidden rounded-2xl border border-white/8 bg-[#121826]">
             <div className="flex items-stretch gap-2">
@@ -230,9 +231,12 @@ export function CutBatchAccordion({
                 </span>
                 <span className="shrink-0 text-xs text-[#c5ccda]">{job.progress}%</span>
               </button>
-              <button type="button" className="shrink-0 px-3 text-xs text-[#c5ccda] hover:text-white" onClick={() => onRemove(job)}>
-                Remove
-              </button>
+              <div className="flex shrink-0 items-center gap-1 pr-2">
+                {revealPath ? <RevealInFolderButton path={revealPath} compact className="w-fit" /> : null}
+                <button type="button" className="px-3 text-xs text-[#c5ccda] hover:text-white" onClick={() => onRemove(job)}>
+                  Remove
+                </button>
+              </div>
             </div>
             {open ? (
               <div className="border-t border-white/8 px-4 py-4">

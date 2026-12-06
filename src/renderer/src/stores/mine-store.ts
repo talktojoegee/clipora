@@ -78,6 +78,7 @@ interface MineState {
   rangeStartMs: number
   rangeEndMs: number
   skipIntro: boolean
+  captionsEnabled: boolean
   notice: string | null
   credits: number
   creditLedger: CreditSpend[]
@@ -97,6 +98,7 @@ interface MineState {
   setRangeStart: (rangeStartMs: number) => void
   setRangeEnd: (rangeEndMs: number) => void
   setSkipIntro: (skipIntro: boolean) => void
+  setCaptionsEnabled: (captionsEnabled: boolean) => void
   setNotice: (notice: string | null) => void
   setSupportOpen: (supportOpen: boolean) => void
   setReconnectOpen: (reconnectOpen: boolean) => void
@@ -105,6 +107,7 @@ interface MineState {
   advanceTour: () => void
   rememberSource: (source: MineSource) => void
   selectSource: (source: MineSource) => void
+  clearSource: () => void
   mine: (kind: 'nuggets' | 'sermon') => void
   logout: () => void
 }
@@ -125,6 +128,7 @@ const opening = {
   rangeStartMs: 0,
   rangeEndMs: 0,
   skipIntro: true,
+  captionsEnabled: true,
   notice: null,
   credits: 14,
   creditLedger: [] as CreditSpend[],
@@ -156,6 +160,7 @@ export const useMineStore = create<MineState>((set, get) => ({
   setRangeStart: (rangeStartMs) => set({ rangeStartMs }),
   setRangeEnd: (rangeEndMs) => set({ rangeEndMs }),
   setSkipIntro: (skipIntro) => set({ skipIntro }),
+  setCaptionsEnabled: (captionsEnabled) => set({ captionsEnabled }),
   setNotice: (notice) => set({ notice }),
   setSupportOpen: (supportOpen) => set({ supportOpen }),
   setReconnectOpen: (reconnectOpen) => set({ reconnectOpen }),
@@ -171,6 +176,16 @@ export const useMineStore = create<MineState>((set, get) => ({
       notice: null,
     })),
   selectSource: (source) => set({ source, sourceMode: 'file', nuggets: [], notice: null }),
+  clearSource: () =>
+    set((state) => ({
+      source: null,
+      linkDraft: '',
+      inspection: null,
+      rangeStartMs: 0,
+      rangeEndMs: 0,
+      notice: null,
+      sourceMode: state.sourceMode,
+    })),
   mine: (kind) => {
     const state = get()
     const duration = state.sourceMode === 'file' ? state.source?.durationMs : state.inspection?.durationMs

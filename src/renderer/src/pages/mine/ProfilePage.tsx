@@ -9,7 +9,10 @@ import {
   type AccountInvoice,
   type AccountPlan,
   type AccountUser,
+  type PaymentQuote,
+  type PaymentStart,
 } from '@renderer/services/account-api'
+import { openPaystack } from '@renderer/services/paystack-popup'
 import { useAccountStore } from '@renderer/stores/account-store'
 import { useMineStore } from '@renderer/stores/mine-store'
 
@@ -70,7 +73,17 @@ export function ProfilePage(): ReactElement {
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [billingInterval, setBillingInterval] = useState<'month' | 'year'>('month')
   const currentPlan = plans.find((plan) => plan.id === profile?.plan)
+
+  function planAmount(plan: AccountPlan): number {
+    if (billingInterval === 'year') {
+      if (typeof plan.annualPriceCents === 'number') return plan.annualPriceCents
+      const discount = Math.min(90, Math.max(0, Math.round(plan.annualDiscountPercent ?? 0)))
+      return Math.round((plan.priceCents * 12 * (100 - discount)) / 100)
+    }
+    return plan.priceCents
+  }
 
   useEffect(() => {
     let alive = true
@@ -190,10 +203,26 @@ export function ProfilePage(): ReactElement {
     setError('')
     setNote('')
     try {
-      const result = await accountRequest<{ note: string; balance: number }>('/api/me/credit-packs', { method: 'POST', body: { pack: packId } })
+      const quote = await accountRequest<{ chargeKobo: number; paystackReady: boolean }>(`/api/payments/pack-quote?pack=${encodeURIComponent(packId)}`)
+      let paymentReference = ''
+      if (quote.chargeKobo > 0) {
+        if (!quote.paystackReady) throw new Error('Paystack is not ready. Add the Paystack keys in admin settings.')
+        const started = await accountRequest<PaymentStart>('/api/me/payments/pack/initialize', {
+          method: 'POST',
+          body: { pack: packId },
+        })
+        paymentReference = await openPaystack(started.accessCode)
+        await accountRequest('/api/payments/verify', { method: 'POST', body: { reference: paymentReference } })
+      }
+      const result = await accountRequest<{ note: string; balance: number }>('/api/me/credit-packs', {
+        method: 'POST',
+        body: { pack: packId, paymentReference },
+      })
       setNote(result.note)
       setAccountCredits(await accountRequest('/api/me/credits'))
       setInvoices(await accountRequest<AccountInvoice[]>('/api/me/billing'))
+      const user = await accountRequest<AccountUser>('/api/me')
+      setProfile(user)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The credit pack was not saved.')
     } finally {
@@ -206,9 +235,27 @@ export function ProfilePage(): ReactElement {
     setError('')
     setNote('')
     try {
-      const result = await accountRequest<{ note: string }>('/api/me/plan', { method: 'POST', body: { plan: planId } })
+      const quote = await accountRequest<PaymentQuote>(
+        `/api/payments/quote?plan=${encodeURIComponent(planId)}&interval=${billingInterval}`,
+      )
+      let paymentReference = ''
+      if (quote.chargeKobo > 0) {
+        if (!quote.paystackReady) throw new Error('Paystack is not ready. Add the Paystack keys in admin settings.')
+        const started = await accountRequest<PaymentStart>('/api/me/payments/initialize', {
+          method: 'POST',
+          body: { plan: planId, interval: billingInterval },
+        })
+        paymentReference = await openPaystack(started.accessCode)
+        await accountRequest('/api/payments/verify', { method: 'POST', body: { reference: paymentReference } })
+      }
+      const result = await accountRequest<{ note: string }>('/api/me/plan', {
+        method: 'POST',
+        body: { plan: planId, interval: billingInterval, paymentReference },
+      })
       const user = await accountRequest<AccountUser>('/api/me')
       setProfile(user)
+      setAccountCredits(await accountRequest('/api/me/credits'))
+      setInvoices(await accountRequest<AccountInvoice[]>('/api/me/billing'))
       setNote(result.note)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The plan was not saved.')
@@ -304,13 +351,25 @@ export function ProfilePage(): ReactElement {
               </>
             )}
           </MineCard>
-          <p className="text-sm text-[#9aa3b8]">Listed prices are not a charge until checkout is completed.</p>
+          <p className="text-sm text-[#9aa3b8]">Pay with Paystack to subscribe. Annual billing adds 12× the monthly credits.</p>
+          {plans.length > 0 ? (
+            <div role="group" aria-label="Billing period" className="grid max-w-xs grid-cols-2 rounded-full bg-white/5 p-1">
+              <button type="button" className={billingInterval === 'month' ? 'h-9 rounded-full bg-primary text-sm font-semibold text-white' : 'h-9 rounded-full text-sm text-[#9aa3b8]'} onClick={() => setBillingInterval('month')}>Monthly</button>
+              <button type="button" className={billingInterval === 'year' ? 'h-9 rounded-full bg-primary text-sm font-semibold text-white' : 'h-9 rounded-full text-sm text-[#9aa3b8]'} onClick={() => setBillingInterval('year')}>Annual</button>
+            </div>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-3">
-            {plans.map((plan) => (
+            {plans.map((plan) => {
+              const creditsShown = billingInterval === 'year' ? (plan.annualCredits ?? plan.credits * 12) : plan.credits
+              return (
               <MineCard key={plan.id}>
                 <h2 className="text-lg font-semibold">{plan.name}</h2>
-                <p className="mt-2 text-2xl font-semibold text-primary">{naira(plan.priceCents)}</p>
-                <p className="mt-2 text-sm text-[#9aa3b8]">{plan.credits} credits / {plan.interval}. {plan.detail}</p>
+                <p className="mt-2 text-2xl font-semibold text-primary">{naira(planAmount(plan))}</p>
+                <p className="mt-2 text-sm text-[#9aa3b8]">
+                  {creditsShown} credits / {billingInterval === 'year' ? 'year' : plan.interval}.
+                  {billingInterval === 'year' && (plan.annualDiscountPercent ?? 0) > 0 ? ` ${plan.annualDiscountPercent}% off annual.` : ''}
+                  {' '}{plan.detail}
+                </p>
                 <button
                   type="button"
                   disabled={!token || busy}
@@ -319,10 +378,11 @@ export function ProfilePage(): ReactElement {
                     : 'mt-4 h-9 w-full rounded-lg bg-primary text-sm font-medium text-white disabled:border disabled:border-white/10 disabled:bg-transparent disabled:text-[#9aa3b8]'}
                   onClick={() => void choosePlan(plan.id)}
                 >
-                  {profile?.plan === plan.id ? 'Current plan' : token ? 'Select plan' : 'Sign in to select'}
+                  {profile?.plan === plan.id ? 'Current plan' : token ? (busy ? 'Working…' : 'Subscribe & pay') : 'Sign in to select'}
                 </button>
               </MineCard>
-            ))}
+              )
+            })}
           </div>
           {plans.length === 0 && reachable !== false ? <p className="text-sm text-[#8b93a7]">Plans could not be loaded.</p> : null}
         </div>
@@ -389,7 +449,7 @@ export function ProfilePage(): ReactElement {
           </MineCard>
           <MineCard>
             <h2 className="text-sm font-medium">Credit packs</h2>
-            <p className="mt-2 text-sm leading-6 text-[#9aa3b8]">A top-up for when the monthly allowance runs out. Choosing a pack records it. No card is charged and no credits are added until payment is fulfilled.</p>
+            <p className="mt-2 text-sm leading-6 text-[#9aa3b8]">Top up with Paystack. Credits are added to this account after payment succeeds.</p>
             {packs.length === 0 ? <p className="mt-4 text-sm text-[#8b93a7]">No credit packs yet.</p> : (
               <ul className="mt-4 space-y-3">
                 {packs.map((pack) => (
@@ -399,7 +459,7 @@ export function ProfilePage(): ReactElement {
                       <span className="mt-1 block text-xs text-[#8b93a7]">{pack.credits} credits · {naira(pack.priceCents)} · {pack.detail}</span>
                     </span>
                     <button type="button" className="h-9 shrink-0 rounded-lg bg-primary px-3 text-sm font-medium text-white disabled:opacity-50" disabled={!token || busy} onClick={() => void choosePack(pack.id)}>
-                      Top up
+                      {busy ? 'Working…' : 'Pay & top up'}
                     </button>
                   </li>
                 ))}

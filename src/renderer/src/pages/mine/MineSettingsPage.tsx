@@ -402,8 +402,8 @@ export function MineSettingsPage(): ReactElement {
         </div>
 
         <p className="mt-4 text-xs leading-5 text-[#8b93a7]">
-          Generate captions in Studio sends audio from a video on this Mac to your account server, and only adds the words that come back.
-          The key stays on that server. Automatic Clipora from a recording uses local credits on this Mac when you are not signed in, and
+          Captions on pulled clips are requested when you start a cut. Studio captions are typed on the timeline.
+          Thumbnail generation uses the PoYo key saved on the account server. Automatic Clipora from a recording uses local credits on this Mac when you are not signed in, and
           skips files longer than {Math.floor(maxAutoMineMs / 3_600_000)}:59:00.
         </p>
 

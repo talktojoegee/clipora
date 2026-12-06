@@ -9,7 +9,6 @@ import {
   Palette,
   Plus,
   Quote,
-  Sparkles,
   SlidersHorizontal,
   Trash2,
   Type,
@@ -25,8 +24,6 @@ import { cn } from '@renderer/lib/utils'
 import { formatClock } from '@renderer/lib/time'
 import { MATERIAL_DRAG, beginMaterialDrag, endMaterialDrag } from '@renderer/data/materials'
 import { materialAccept, materialsFromDialog, materialsFromFiles, posterFromVideo, storeMaterials } from '@renderer/services/import-materials'
-import { unwrap } from '@renderer/services/desktop'
-import { useAccountStore } from '@renderer/stores/account-store'
 import {
   LOGO_POSITIONS,
   LOGO_POSITION_LABELS,
@@ -371,7 +368,6 @@ function CaptionsPanel(): ReactElement {
 
   return (
     <div className="space-y-4">
-      <GenerateCaptions />
       <OverlayActions kind="caption" canRemove={Boolean(selected)} onAdd={addCaption} onRemove={() => selected && removeOverlay(selected.id)} />
       {!selected ? <p className="text-sm leading-6 text-[#a3a3b5]">No caption to edit.</p> : null}
       {selected ? (
@@ -435,78 +431,6 @@ function TextPanel(): ReactElement {
           />
         </div>
       ) : null}
-    </div>
-  )
-}
-
-function mediaAssetId(url: string): string | null {
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'clipora-media:') return null
-    return parsed.hostname || null
-  } catch {
-    return null
-  }
-}
-
-function GenerateCaptions(): ReactElement {
-  const mediaReady = useEditorStore((state) => state.mediaReady)
-  const clips = useEditorStore((state) => state.clips)
-  const replaceCaptions = useEditorStore((state) => state.replaceCaptions)
-  const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<string | null>(null)
-
-  async function generate(): Promise<void> {
-    if (!mediaReady) {
-      setNote('Add a video to the timeline first. Generate captions reads the speech in that file.')
-      return
-    }
-    const { token, apiBase } = useAccountStore.getState()
-    if (!token) {
-      setNote('Sign in on Profile. The key stays on the account server, and this app never sees it.')
-      return
-    }
-    const desktop = window.clipora
-    if (!desktop) {
-      setNote('Generate captions runs in the Clipora window.')
-      return
-    }
-    const video = clips.find((clip) => clip.track === 'video' && clip.kind === 'video')
-    const assetId = video ? mediaAssetId(video.url) : null
-    if (!assetId) {
-      setNote('This video is not on this Mac, so there is no speech to read.')
-      return
-    }
-    setBusy(true)
-    setNote('Reading the speech…')
-    try {
-      const lines = await unwrap(await desktop.media.generateCaptions({ assetId, apiBase, token }))
-      replaceCaptions(lines)
-      setNote(`${lines.length === 1 ? '1 caption came back' : `${lines.length} captions came back`} from the speech. They sit on the picture, and they are not burned into an export.`)
-    } catch (cause) {
-      setNote(cause instanceof Error ? cause.message : 'Captions could not be generated. Nothing was added.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div>
-      <button
-        type="button"
-        disabled={busy}
-        className="flex w-full items-center gap-3 rounded-2xl border border-primary/40 bg-primary/15 px-2.5 py-2 text-left text-white transition duration-200 hover:bg-primary/25 disabled:opacity-60"
-        onClick={() => void generate()}
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-white shadow-[0_8px_18px_rgba(236,96,40,0.32)]">
-          <Sparkles className="size-4" strokeWidth={2} />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium">{busy ? 'Reading the speech' : 'Generate captions'}</span>
-          <span className="block text-[11px] leading-4 text-white/65">From the words spoken in this video</span>
-        </span>
-      </button>
-      {note ? <p className="mt-2 text-xs leading-5 text-[#9a9aac]">{note}</p> : null}
     </div>
   )
 }

@@ -27,8 +27,9 @@ export function AuthPanel(): ReactElement {
   const setSession = useAccountStore((state) => state.setSession)
   const mode = params.get('mode') === 'create' ? 'create' : 'sign-in'
   const [planId, setPlanId] = useState('')
+  const [billingInterval, setBillingInterval] = useState<'month' | 'year'>('month')
   const [quote, setQuote] = useState<PaymentQuote | null>(null)
-  const [paid, setPaid] = useState<{ reference: string; email: string; planId: string } | null>(null)
+  const [paid, setPaid] = useState<{ reference: string; email: string; planId: string; interval: 'month' | 'year' } | null>(null)
   const [paying, setPaying] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -84,7 +85,7 @@ export function AuthPanel(): ReactElement {
       return
     }
     let alive = true
-    void accountRequest<PaymentQuote>(`/api/payments/quote?plan=${encodeURIComponent(planId)}`)
+    void accountRequest<PaymentQuote>(`/api/payments/quote?plan=${encodeURIComponent(planId)}&interval=${billingInterval}`)
       .then((next) => {
         if (alive) setQuote(next)
       })
@@ -94,12 +95,27 @@ export function AuthPanel(): ReactElement {
     return () => {
       alive = false
     }
-  }, [mode, planId])
+  }, [mode, planId, billingInterval])
 
   function choosePlanCard(id: string): void {
     setPlanId(id)
     setPaid(null)
     setError('')
+  }
+
+  function chooseBilling(next: 'month' | 'year'): void {
+    setBillingInterval(next)
+    setPaid(null)
+    setError('')
+  }
+
+  function planDisplayAmount(plan: AccountPlan): number {
+    if (billingInterval === 'year') {
+      if (typeof plan.annualPriceCents === 'number') return plan.annualPriceCents
+      const discount = Math.min(90, Math.max(0, Math.round(plan.annualDiscountPercent ?? 0)))
+      return Math.round((plan.priceCents * 12 * (100 - discount)) / 100)
+    }
+    return plan.priceCents
   }
 
   async function payForPlan(): Promise<void> {
@@ -136,7 +152,7 @@ export function AuthPanel(): ReactElement {
     try {
       const started = await accountRequest<PaymentStart>('/api/payments/initialize', {
         method: 'POST',
-        body: { email: email.trim(), plan: planId },
+        body: { email: email.trim(), plan: planId, interval: billingInterval },
         skipRefresh: true,
       })
       const reference = await openPaystack(started.accessCode)
@@ -149,7 +165,7 @@ export function AuthPanel(): ReactElement {
         setError('The payment was not completed.')
         return
       }
-      setPaid({ reference, email: email.trim().toLowerCase(), planId })
+      setPaid({ reference, email: email.trim().toLowerCase(), planId, interval: billingInterval })
       setQuote(started.planKobo === quote.planKobo ? { ...quote, feeKobo: started.feeKobo, chargeKobo: started.chargeKobo } : quote)
       setNote('Payment received. You can create the account.')
     } catch (cause) {
@@ -181,7 +197,7 @@ export function AuthPanel(): ReactElement {
       setError('Pay with Paystack before creating the account.')
       return
     }
-    if (mode === 'create' && (quote?.chargeKobo ?? 1) > 0 && paid?.planId !== planId) {
+    if (mode === 'create' && (quote?.chargeKobo ?? 1) > 0 && (paid?.planId !== planId || paid?.interval !== billingInterval)) {
       setError('Pay for the selected plan before creating the account.')
       return
     }
@@ -196,7 +212,7 @@ export function AuthPanel(): ReactElement {
       const machine = await thisMachine()
       const path = mode === 'create' ? '/api/auth/register' : '/api/auth/login'
       const body = mode === 'create'
-        ? { name: name.trim(), email, password, plan: planId, paymentReference: paid?.reference ?? '', acceptedTerms: true, ...machine }
+        ? { name: name.trim(), email, password, plan: planId, interval: billingInterval, paymentReference: paid?.reference ?? '', acceptedTerms: true, ...machine }
         : { email, password, ...machine }
       const session = await accountRequest<{ token: string; refreshToken: string; user: AccountUser; note?: string }>(path, {
         method: 'POST',
@@ -213,7 +229,7 @@ export function AuthPanel(): ReactElement {
     }
   }
 
-  const paidForPlan = paid?.planId === planId && paid.email === email.trim().toLowerCase()
+  const paidForPlan = paid?.planId === planId && paid.interval === billingInterval && paid.email === email.trim().toLowerCase()
 
   return (
     <section className="rounded-[28px] border border-white/10 bg-[#121826]/90 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.35)] backdrop-blur">
@@ -237,6 +253,10 @@ export function AuthPanel(): ReactElement {
         {mode === 'create' ? (
           <div className="grid gap-3">
             <p className="text-sm text-[#9aa3b8]">Choose a plan. A fee is added on top of the plan price.</p>
+            <div role="group" aria-label="Billing period" className="grid grid-cols-2 rounded-full bg-white/5 p-1">
+              <button type="button" className={billingInterval === 'month' ? 'h-9 rounded-full bg-primary text-sm font-semibold text-white' : 'h-9 rounded-full text-sm text-[#9aa3b8]'} onClick={() => chooseBilling('month')}>Monthly</button>
+              <button type="button" className={billingInterval === 'year' ? 'h-9 rounded-full bg-primary text-sm font-semibold text-white' : 'h-9 rounded-full text-sm text-[#9aa3b8]'} onClick={() => chooseBilling('year')}>Annual</button>
+            </div>
             <div className="grid gap-2 sm:grid-cols-3">
               {plans.map((plan) => (
                 <button
@@ -249,8 +269,11 @@ export function AuthPanel(): ReactElement {
                   onClick={() => choosePlanCard(plan.id)}
                 >
                   <span className="block text-sm font-semibold">{plan.name}</span>
-                  <span className="mt-1 block text-lg font-semibold text-primary">{naira(plan.priceCents)}</span>
-                  <span className="mt-1 block text-xs text-[#9aa3b8]">{plan.credits} credits</span>
+                  <span className="mt-1 block text-lg font-semibold text-primary">{naira(planDisplayAmount(plan))}</span>
+                  <span className="mt-1 block text-xs text-[#9aa3b8]">
+                    {billingInterval === 'year' ? (plan.annualCredits ?? plan.credits * 12) : plan.credits} credits / {billingInterval === 'year' ? 'year' : plan.interval}
+                    {billingInterval === 'year' && (plan.annualDiscountPercent ?? 0) > 0 ? ` · ${plan.annualDiscountPercent}% off` : ''}
+                  </span>
                 </button>
               ))}
             </div>

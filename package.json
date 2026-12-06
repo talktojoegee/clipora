@@ -1,6 +1,6 @@
 {
   "name": "clipora",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Clipora is an AI-powered video repurposing studio. One video. Endless possibilities.",
@@ -11,13 +11,14 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "postinstall": "node node_modules/electron/install.js && node scripts/patch-electron-app.mjs",
+    "ffmpeg:ensure": "node scripts/ensure-ffmpeg.mjs",
+    "postinstall": "node node_modules/electron/install.js && node scripts/patch-electron-app.mjs && node scripts/ensure-ffmpeg.mjs --current",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "package:mac": "npm run build && electron-builder --mac --arm64",
-    "package:win": "npm run build && electron-builder --win --x64 --arm64"
+    "package:mac": "npm run ffmpeg:ensure -- --platform darwin --arch arm64 && npm run build && electron-builder --mac --arm64",
+    "package:win": "npm run ffmpeg:ensure -- --platform win32 --arch x64 && npm run ffmpeg:ensure -- --platform win32 --arch arm64 && npm run build && electron-builder --win --x64 --arm64"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

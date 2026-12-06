@@ -1,10 +1,10 @@
-import { Check, Crosshair, Loader2, Sparkles } from 'lucide-react'
+import { Check, Loader2, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { RevealInFolderButton } from '@renderer/components/RevealInFolderButton'
+import { Switch } from '@renderer/pages/mine/creator-controls'
 import { SelectMenu } from '@renderer/components/SelectMenu'
-import { useCloseOnOutside } from '@renderer/components/use-close-on-outside'
 import { youtubeVideoId } from '@renderer/data/thumbnail-design'
 import { formatStamp, parseStamp } from '@renderer/lib/time'
 import { CutBatchAccordion, rankedNuggets, type MineResultView } from '@renderer/pages/mine/MineResults'
@@ -62,11 +62,14 @@ export function MineWorkspace(): ReactElement {
   const rangeStartMs = useMineStore((state) => state.rangeStartMs)
   const rangeEndMs = useMineStore((state) => state.rangeEndMs)
   const skipIntro = useMineStore((state) => state.skipIntro)
+  const captionsEnabled = useMineStore((state) => state.captionsEnabled)
   const setRangeStart = useMineStore((state) => state.setRangeStart)
   const setRangeEnd = useMineStore((state) => state.setRangeEnd)
   const setSkipIntro = useMineStore((state) => state.setSkipIntro)
+  const setCaptionsEnabled = useMineStore((state) => state.setCaptionsEnabled)
   const setStoreNotice = useMineStore((state) => state.setNotice)
   const rememberSource = useMineStore((state) => state.rememberSource)
+  const clearSource = useMineStore((state) => state.clearSource)
   const token = useAccountStore((state) => state.token)
   const profile = useAccountStore((state) => state.profile)
   const [jobs, setJobs] = useState<CutJob[]>([])
@@ -75,8 +78,6 @@ export function MineWorkspace(): ReactElement {
   const [uploadPercent, setUploadPercent] = useState<number | null>(null)
   const [uploadPhase, setUploadPhase] = useState<'preparing' | 'uploading' | 'starting' | null>(null)
   const [scanning, setScanning] = useState(false)
-  const [rangeOpen, setRangeOpen] = useState(false)
-  const rangeRoot = useCloseOnOutside(rangeOpen, () => setRangeOpen(false))
   const [playerOpen, setPlayerOpen] = useState(true)
   const [tab, setTab] = useState<'active' | 'history'>('active')
   const [fieldError, setFieldError] = useState<string | null>(null)
@@ -234,10 +235,14 @@ export function MineWorkspace(): ReactElement {
     }
   }
 
-  function openRange(): void {
-    setRangeOpen((open) => !open)
-    if (sourceMode === 'url' && !inspection && linkDraft.trim()) void scan()
+  function clearContentSource(): void {
+    clearSource()
+    setFieldError(null)
+    setPlayerOpen(true)
+    urlRef.current?.focus()
   }
+
+  const hasContentSource = sourceMode === 'url' ? Boolean(linkDraft.trim()) : Boolean(source)
 
   async function onMine(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -295,6 +300,7 @@ export function MineWorkspace(): ReactElement {
           skipIntro,
           maxShorts: Math.min(12, Math.max(1, clipCount)),
           maxSec,
+          captionsEnabled,
           onProgress: (percent) => {
             setUploadPhase(percent >= 100 ? 'starting' : 'uploading')
             setUploadPercent(percent)
@@ -361,6 +367,7 @@ export function MineWorkspace(): ReactElement {
         skipIntro,
         maxShorts: Math.min(12, Math.max(1, clipCount)),
         maxSec,
+        captionsEnabled,
       })
       setJobs((current) => [job, ...current.filter((item) => item.id !== job.id)])
       setActiveId(job.id)
@@ -564,7 +571,7 @@ export function MineWorkspace(): ReactElement {
         </div>
 
         <div className="grid gap-3">
-          <div ref={rangeRoot} className="relative">
+          <div>
             <span className="mb-1 block text-[10px] tracking-[0.14em] text-[#8b93a7]">CONTENT SOURCE</span>
             {sourceMode === 'url' ? (
               <span className={`liquid-field flex h-11 items-center pr-1 ${fieldError ? 'liquid-invalid' : ''}`}>
@@ -581,15 +588,16 @@ export function MineWorkspace(): ReactElement {
                     setFieldError(null)
                   }}
                 />
-                <button
-                  type="button"
-                  aria-label="Scan range"
-                  aria-expanded={rangeOpen}
-                  className="grid size-8 place-items-center rounded-full border border-white/10 text-[#c5ccda] hover:bg-white/8 hover:text-white"
-                  onClick={openRange}
-                >
-                  <Crosshair className="size-3.5" />
-                </button>
+                {hasContentSource ? (
+                  <button
+                    type="button"
+                    aria-label="Clear content source"
+                    className="grid size-8 place-items-center rounded-full border border-white/10 text-[#c5ccda] hover:bg-white/8 hover:text-white"
+                    onClick={clearContentSource}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
               </span>
             ) : (
               <span className={`liquid-field flex h-11 items-center pr-1 ${fieldError ? 'liquid-invalid' : ''}`}>
@@ -604,30 +612,18 @@ export function MineWorkspace(): ReactElement {
                           ? 'Opening…'
                           : (source?.name ?? 'Choose a video on this Mac')}
                 </button>
-                <button
-                  type="button"
-                  aria-label="Scan range"
-                  aria-expanded={rangeOpen}
-                  className="grid size-8 place-items-center rounded-full border border-white/10 text-[#c5ccda] hover:bg-white/8"
-                  onClick={() => setRangeOpen((open) => !open)}
-                >
-                  <Crosshair className="size-3.5" />
-                </button>
+                {hasContentSource ? (
+                  <button
+                    type="button"
+                    aria-label="Clear content source"
+                    className="grid size-8 place-items-center rounded-full border border-white/10 text-[#c5ccda] hover:bg-white/8 hover:text-white"
+                    onClick={clearContentSource}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
               </span>
             )}
-            {rangeOpen ? (
-              <div className="absolute top-full left-0 z-30 mt-2 w-72 rounded-xl border border-white/10 bg-[#141b2c] p-3 shadow-2xl">
-                <p className="text-[10px] tracking-[0.14em] text-[#8b93a7]">SCAN RANGE (OPTIONAL)</p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <StampField label="START TIME" value={rangeStartMs} onCommit={setRangeStart} />
-                  <StampField label="END TIME" value={rangeEndMs} onCommit={setRangeEnd} />
-                </div>
-                <label className="mt-3 flex items-start gap-2 text-[11px] leading-4 text-[#d5dbea]">
-                  <input type="checkbox" className="mt-0.5 accent-primary" checked={skipIntro} onChange={(event) => setSkipIntro(event.target.checked)} />
-                  EXCLUDE FIRST 10 MINUTES (SKIP INTRO/COUNTDOWNS)
-                </label>
-              </div>
-            ) : null}
             {fieldError ? <p role="alert" className="liquid-hint">{fieldError}</p> : null}
             {playerOpen && (previewId || (sourceMode === 'file' && source?.url)) ? (
               <div className="mt-3">
@@ -637,26 +633,52 @@ export function MineWorkspace(): ReactElement {
                     durationMs={durationMs}
                     mediaUrl={sourceMode === 'file' ? source?.url ?? null : null}
                     youtubeId={sourceMode === 'url' ? previewId : null}
-                    onUseStart={(ms) => {
-                      setRangeStart(ms)
-                      setRangeOpen(true)
-                    }}
+                    onUseStart={(ms) => setRangeStart(ms)}
                     onHide={() => setPlayerOpen(false)}
                   />
                 ) : previewId ? (
                   <div className="overflow-hidden rounded-xl border border-white/10 bg-black">
-                    <iframe
-                      key={previewId}
-                      title={inspection?.title || 'Video preview'}
-                      className="aspect-video w-full"
-                      src={`https://www.youtube-nocookie.com/embed/${previewId}?rel=0&playsinline=1`}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-                      referrerPolicy="strict-origin-when-cross-origin"
-                      allowFullScreen
-                    />
+                    <div className="relative aspect-video w-full bg-black">
+                      <img
+                        src={`https://i.ytimg.com/vi/${previewId}/hqdefault.jpg`}
+                        alt=""
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                        decoding="async"
+                      />
+                      <iframe
+                        key={previewId}
+                        title={inspection?.title || 'Video preview'}
+                        className="absolute inset-0 h-full w-full bg-transparent"
+                        src={`https://www.youtube.com/embed/${previewId}?rel=0&playsinline=1&controls=1`}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        allowFullScreen
+                      />
+                    </div>
                     <p className="border-t border-white/10 bg-[#171d2e] px-4 py-2 text-center text-[11px] text-[#8b93a7]">Play the video here. Scan the link to unlock the scrubber and cut range controls.</p>
                   </div>
                 ) : null}
+              </div>
+            ) : hasContentSource && (previewId || (sourceMode === 'file' && source?.url)) ? (
+              <button
+                type="button"
+                className="mt-2 text-left text-[11px] font-medium text-primary hover:underline"
+                onClick={() => setPlayerOpen(true)}
+              >
+                Show preview
+              </button>
+            ) : null}
+            {hasContentSource ? (
+              <div className="mt-3 rounded-xl border border-white/10 bg-[#141b2c] p-3">
+                <p className="text-[10px] tracking-[0.14em] text-[#8b93a7]">SCAN RANGE (OPTIONAL)</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <StampField label="START TIME" value={rangeStartMs} onCommit={setRangeStart} />
+                  <StampField label="END TIME" value={rangeEndMs} onCommit={setRangeEnd} />
+                </div>
+                <label className="mt-3 flex items-start gap-2 text-[11px] leading-4 text-[#d5dbea]">
+                  <input type="checkbox" className="mt-0.5 accent-primary" checked={skipIntro} onChange={(event) => setSkipIntro(event.target.checked)} />
+                  EXCLUDE FIRST 10 MINUTES (SKIP INTRO/COUNTDOWNS)
+                </label>
               </div>
             ) : null}
           </div>
@@ -686,6 +708,9 @@ export function MineWorkspace(): ReactElement {
               onChange={(event) => setClipCount(Math.min(12, Math.max(1, Number(event.target.value) || 1)))}
             />
           </label>
+          </div>
+          <div className="mt-3 rounded-xl border border-white/8 bg-[#101827] px-3 py-2.5">
+            <Switch on={captionsEnabled} label="Captions on clips" onChange={setCaptionsEnabled} />
           </div>
         </div>
 

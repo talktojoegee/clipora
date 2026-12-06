@@ -6,6 +6,7 @@ import { registerIpc } from './ipc/register'
 import { installApplicationMenu } from './menu'
 import { startDesktopRuntime } from './runtime'
 import { installMediaProtocol } from './services/media/media-protocol'
+import { stopRendererServer } from './renderer-server'
 import { createMainWindow, getMainWindow } from './window'
 
 protocol.registerSchemesAsPrivileged([
@@ -50,6 +51,7 @@ if (!hasLock) {
     })
 
     app.on('before-quit', () => {
+      stopRendererServer()
       runtime.close()
     })
   })

@@ -34,12 +34,12 @@ describe('executable lookup', () => {
 describe('ffmpeg inspection', () => {
   it('reports a real miss when the tools are absent', () => {
     const directory = tempDir()
-    const status = inspectFfmpeg(directory, 'darwin')
+    const status = inspectFfmpeg(directory, 'darwin', false, false)
     expect(status.status).toBe('not-found')
     expect(status.ffmpegPath).toBeNull()
   })
 
-  it('reports both binaries without claiming that probe works', () => {
+  it('reports both binaries when they are on the search path', () => {
     const directory = tempDir()
     for (const name of ['ffmpeg', 'ffprobe']) {
       const binary = join(directory, name)
@@ -47,8 +47,18 @@ describe('ffmpeg inspection', () => {
       chmodSync(binary, 0o755)
     }
 
-    const status = inspectFfmpeg(directory, 'darwin')
+    const status = inspectFfmpeg(directory, 'darwin', false, false)
     expect(status.status).toBe('found')
-    expect(status.message).toContain('not implemented')
+    expect(status.message).toContain('PATH')
+  })
+
+  it('finds Windows binaries by .exe name', () => {
+    const directory = tempDir()
+    for (const name of ['ffmpeg.exe', 'ffprobe.exe']) {
+      writeFileSync(join(directory, name), '')
+    }
+    const status = inspectFfmpeg(directory, 'win32', false, false)
+    expect(status.status).toBe('found')
+    expect(status.ffmpegPath?.endsWith('ffmpeg.exe')).toBe(true)
   })
 })

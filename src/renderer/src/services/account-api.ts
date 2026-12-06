@@ -18,8 +18,11 @@ export interface AccountPlan {
   priceCents: number
   interval: string
   credits: number
+  annualCredits?: number
   detail: string
   billing: string
+  annualDiscountPercent?: number
+  annualPriceCents?: number
 }
 
 export interface AccountCreditPack {
@@ -42,9 +45,11 @@ export interface AccountInvoice {
 
 export interface PaymentQuote {
   plan: string
+  interval?: 'month' | 'year'
   planKobo: number
   feeKobo: number
   chargeKobo: number
+  annualDiscountPercent?: number
   paystackReady: boolean
   stripeReady: boolean
 }

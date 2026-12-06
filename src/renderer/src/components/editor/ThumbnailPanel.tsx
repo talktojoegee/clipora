@@ -24,6 +24,9 @@ import {
 } from '@renderer/data/thumbnail-design'
 import { selectedWash } from '@renderer/data/type-style'
 import { paintThumbnail, type ThumbnailPaint } from '@renderer/services/thumbnail-canvas'
+import { AccountError } from '@renderer/services/account-api'
+import { generateThumbnails, prepareReferenceImages, thumbnailPrompt } from '@renderer/services/thumbnails-api'
+import { useAccountStore } from '@renderer/stores/account-store'
 import { useBrandStore } from '@renderer/stores/brand-store'
 import { useEditorStore } from '@renderer/stores/editor-store'
 import { cn } from '@renderer/lib/utils'
@@ -164,40 +167,88 @@ export function ThumbnailPanel(): ReactElement {
     apply(URL.createObjectURL(file), file.name)
   }
 
-  async function generate(seed = 0, note = 'Composed from this brief.'): Promise<void> {
+  async function generate(seed = 0, note = 'Generated with PoYo from this brief.'): Promise<void> {
     const source = topic
-    if (!source && !brief.mainUrl) {
+    if (!source && !brief.mainUrl && !brief.personUrl) {
       setError('Add a topic or a picture first.')
+      return
+    }
+    const token = useAccountStore.getState().token
+    if (!token) {
+      setError('Sign in on Profile. Thumbnail generation uses the PoYo key on your account server.')
       return
     }
     setError(null)
     setNotice(null)
     setStage('planning')
-    setStage('generating')
     const headline = brief.includeText ? brief.headline.trim() || suggestHeadlines(source || 'this')[0] || '' : ''
-    let urls: string[] = []
-    for (let index = 0; index < brief.variations; index += 1) {
-      urls.push(await paintThumbnail(toPaint({ ...brief, headline }, byline, seed + index)))
+    const style = STYLE_PROFILES[brief.style]
+    const subjectRoles = [
+      brief.mainUrl ? 'main subject' : '',
+      brief.personUrl ? 'person' : '',
+      brief.productUrl ? 'product' : '',
+      brief.objectUrl ? 'object' : '',
+    ].filter(Boolean)
+    const images = await prepareReferenceImages([
+      brief.mainUrl,
+      brief.personUrl,
+      brief.productUrl,
+      brief.objectUrl,
+      brief.referenceUrl,
+    ])
+    if ((brief.mainUrl || brief.personUrl) && images.length === 0) {
+      setStage(null)
+      setError('The uploaded photo could not be prepared. Try another image.')
+      return
     }
-    setStage('reviewing')
-    let check = squintCheck(headline, brief.includeText)
-    if (check.status === 'needs_improvement' && brief.includeText) {
-      setStage('refining')
-      const shorter = headline.split(/\s+/).slice(0, 4).join(' ')
-      urls = []
-      for (let index = 0; index < brief.variations; index += 1) {
-        urls.push(await paintThumbnail(toPaint({ ...brief, headline: shorter }, byline, seed + index)))
+    const prompt = thumbnailPrompt({
+      topic: source || brief.mainName || 'video thumbnail',
+      style: brief.style,
+      emotion: brief.emotion,
+      designIntent: style.designIntent,
+      compositionBias: style.compositionBias,
+      finishing: style.finishing,
+      hasSubject: Boolean(brief.mainUrl || brief.personUrl || brief.productUrl || brief.objectUrl),
+      hasReference: Boolean(brief.referenceUrl),
+      subjectRoles,
+    })
+    setStage('generating')
+    try {
+      const result = await generateThumbnails({
+        prompt,
+        size: brief.ratio,
+        count: brief.variations,
+        model: brief.model,
+        images,
+      })
+      setStage('reviewing')
+      let finalHeadline = headline
+      let check = squintCheck(finalHeadline, brief.includeText)
+      if (check.status === 'needs_improvement' && brief.includeText) {
+        setStage('refining')
+        finalHeadline = finalHeadline.split(/\s+/).slice(0, 4).join(' ')
+        patch({ headline: finalHeadline })
+        check = squintCheck(finalHeadline, true)
       }
-      patch({ headline: shorter })
-      check = squintCheck(shorter, true)
+      const bases = result.urls.length > 0 ? result.urls : [await paintThumbnail(toPaint({ ...brief, headline: finalHeadline }, byline, seed))]
+      const urls = brief.includeText
+        ? await Promise.all(bases.map((base, index) => paintThumbnail(toPaint({ ...brief, headline: finalHeadline, mainUrl: base, personUrl: null, productUrl: null, objectUrl: null, referenceUrl: null }, byline, seed + index))))
+        : bases
+      setResults(urls)
+      setActive(0)
+      setSquint(check)
+      setSurface('original')
+      setStage('ready')
+      setNotice(result.note || note)
+      saveToGallery(urls, finalHeadline || source || 'Thumbnail')
+    } catch (cause) {
+      setStage(null)
+      if (cause instanceof AccountError && cause.status === 401) {
+        setError('Sign in on Profile. Thumbnail generation uses the PoYo key on your account server.')
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Thumbnails could not be generated.')
+      }
     }
-    setResults(urls)
-    setActive(0)
-    setSquint(check)
-    setSurface('original')
-    setStage('ready')
-    setNotice(note)
-    saveToGallery(urls, headline || source || 'Thumbnail')
   }
 
   function addToUploads(url: string, index: number): void {
@@ -293,7 +344,7 @@ export function ThumbnailPanel(): ReactElement {
         </div>
       </Field>
 
-      <Toggler on={brief.includeText} label="Include text" hint="The headline is composed into the thumbnail." onChange={(includeText) => patch({ includeText })} />
+      <Toggler on={brief.includeText} label="Include text" hint="Headline, badge, and byline are typeset in Clipora after the image is generated — so the wording stays sharp." onChange={(includeText) => patch({ includeText })} />
 
       {brief.includeText ? (
         <>
@@ -350,7 +401,7 @@ export function ThumbnailPanel(): ReactElement {
         ))}
         <button type="button" className={cn('rounded-full border border-white/10 px-2 py-1', brief.referenceUrl && selectedWash)} onClick={() => setReferenceOpen(true)}>{brief.referenceUrl ? `✓ Reference · ${matchLabel(brief.matchMode)}` : '+ Reference thumbnail'}</button>
       </div>
-      <p className="text-[10px] leading-4 text-[#8d8d9c]">A reference is optional. If you add one, Match Layout, Match Style, or Match Both decides how it is used. The thumbnail is still composed for your topic.</p>
+      <p className="text-[10px] leading-4 text-[#8d8d9c]">Upload a person, product, or reference and it is sent with the generate request. Match Layout / Style / Both guides how a reference thumbnail is used. Headlines are never baked in by the image model.</p>
 
       {error ? <p className="text-xs text-[#ffb4b4]">{error}</p> : null}
       <button type="button" className="w-full rounded-xl bg-primary py-2.5 text-sm font-medium text-white" onClick={() => void generate(0)}>Generate thumbnails</button>

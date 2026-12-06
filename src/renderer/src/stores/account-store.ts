@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import type { AccountUser } from '@renderer/services/account-api'
 
 const STORAGE = 'clipora-account'
-const DEFAULT_API = 'http://127.0.0.1:4000'
+const PRODUCTION_API = 'https://api.clipora.ng'
+const LOCAL_API = 'http://127.0.0.1:4000'
 
 interface PersistedAccount {
   apiBase: string
@@ -20,13 +21,34 @@ interface AccountState extends PersistedAccount {
   signOut: () => void
 }
 
+function defaultApiBase(): string {
+  return import.meta.env.PROD ? PRODUCTION_API : LOCAL_API
+}
+
+function isLocalApi(url: string): boolean {
+  try {
+    const host = new URL(url).hostname
+    return host === '127.0.0.1' || host === 'localhost'
+  } catch {
+    return false
+  }
+}
+
+/** Packaged builds always use the live API; ignore leftover localhost from older installs. */
+function resolveApiBase(stored?: string): string {
+  const fallback = defaultApiBase()
+  if (!stored) return fallback
+  if (import.meta.env.PROD && isLocalApi(stored)) return PRODUCTION_API
+  return stored
+}
+
 function persisted(state: PersistedAccount): void {
   if (typeof localStorage === 'undefined') return
   localStorage.setItem(STORAGE, JSON.stringify(state))
 }
 
 function load(): PersistedAccount {
-  const empty = { apiBase: DEFAULT_API, token: null, refreshToken: null, profile: null }
+  const empty = { apiBase: defaultApiBase(), token: null, refreshToken: null, profile: null }
   if (typeof localStorage === 'undefined') return empty
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE) ?? '')
@@ -34,12 +56,15 @@ function load(): PersistedAccount {
     const record = parsed as Partial<PersistedAccount>
     const profile = record.profile
     const validProfile = profile && typeof profile === 'object' && typeof profile.email === 'string' && typeof profile.id === 'string' ? profile : null
-    return {
-      apiBase: typeof record.apiBase === 'string' && record.apiBase ? record.apiBase : DEFAULT_API,
+    const apiBase = resolveApiBase(typeof record.apiBase === 'string' ? record.apiBase : undefined)
+    const loaded = {
+      apiBase,
       token: typeof record.token === 'string' ? record.token : null,
       refreshToken: typeof record.refreshToken === 'string' ? record.refreshToken : null,
       profile: validProfile,
     }
+    if (apiBase !== record.apiBase) persisted(loaded)
+    return loaded
   } catch {
     return empty
   }

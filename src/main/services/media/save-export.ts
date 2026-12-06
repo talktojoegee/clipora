@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, rm, writeFile, copyFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
+import { thisDevice } from '../../platform/device-label'
 
 export const CUT_UPLOAD_EXTENSIONS = ['mp4', 'mov', 'webm'] as const
 
@@ -200,6 +201,11 @@ export async function writeCutUploadMp4(
   if (!needsCutUploadConvert(inputPath)) {
     return { path: inputPath, name: originalName, converted: false }
   }
+  if (!ffmpegPath) {
+    throw new Error(
+      'FFmpeg is missing from this Clipora install, so MKV and other containers cannot be converted for the cut. Reinstall Clipora, or use an MP4, MOV, or WebM file.',
+    )
+  }
   const stem = basename(inputPath, extname(inputPath)).replace(/[\\/:*?"<>|]/g, ' ').trim() || 'video'
   const dir = await mkdtemp(join(tmpdir(), 'clipora-cut-upload-'))
   const outputPath = join(dir, `${stem}.mp4`)
@@ -248,7 +254,7 @@ export async function writeCutUploadMp4(
 function composeFailureMessage(raw: string): string {
   const text = raw.trim()
   if (/libx264|Unknown encoder/i.test(text)) {
-    return 'This Mac is missing the H.264 encoder FFmpeg needs. Nothing was saved.'
+    return `FFmpeg on ${thisDevice()} is missing the H.264 encoder it needs. Nothing was saved.`
   }
   if (/Permission denied|Operation not permitted/i.test(text)) {
     return 'Clipora could not write that file. Pick another folder and try again.'
