@@ -78,7 +78,8 @@ export const useAccountStore = create<AccountState>((set, get) => ({
   ...load(),
   accountNotice: null,
   setApiBase: (apiBase) => {
-    set({ apiBase })
+    const next = import.meta.env.PROD && isLocalApi(apiBase) ? PRODUCTION_API : apiBase
+    set({ apiBase: next })
     persisted(snapshot(get()))
   },
   setSession: (token, profile, refreshToken) => {
