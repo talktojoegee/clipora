@@ -1,0 +1,183 @@
+/* Scoped marketing surface — matches clipora.ng (apps/www). */
+.site-shell {
+  --flame: #ec6028;
+  --ember: #f27a45;
+  --ink: #12141a;
+  --slate: #3d4450;
+  --muted: #6b7285;
+  --line: #e4e7ee;
+  --canvas: #eef0f4;
+  --paper: #ffffff;
+  --soft: #f7f8fb;
+  --shell-a: rgba(236, 96, 40, 0.1);
+  --shell-b: rgba(255, 255, 255, 0.9);
+  --shell-c: #f5f6f9;
+  --shell-d: #eef0f4;
+  --shell-e: #e9ecf2;
+  --glass-bg: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 18px 50px rgba(18, 20, 26, 0.08);
+  --ghost-border: rgba(18, 20, 26, 0.14);
+  --ghost-bg: rgba(255, 255, 255, 0.7);
+  --ghost-border-hover: rgba(18, 20, 26, 0.28);
+  --ghost-bg-hover: #ffffff;
+  --font-display: 'Fraunces', ui-serif, Georgia, serif;
+  --font-body: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  min-height: 100%;
+  color: var(--ink);
+  font-family: var(--font-body);
+  background:
+    radial-gradient(900px 520px at 78% 0%, var(--shell-a), transparent 55%),
+    radial-gradient(700px 480px at 8% 18%, var(--shell-b), transparent 50%),
+    linear-gradient(180deg, var(--shell-c) 0%, var(--shell-d) 42%, var(--shell-e) 100%);
+}
+
+.site-shell a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.site-shell .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.site-shell .skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -3rem;
+  z-index: 80;
+  border-radius: 999px;
+  background: var(--flame);
+  color: white;
+  padding: 0.65rem 1rem;
+  transition: top 160ms ease;
+}
+
+.site-shell .skip-link:focus {
+  top: 1rem;
+}
+
+.site-shell .display {
+  font-family: var(--font-display);
+  letter-spacing: -0.035em;
+  font-weight: 550;
+}
+
+.site-shell .glass {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(18px);
+}
+
+.site-shell .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--flame);
+  color: white;
+  padding: 0.85rem 1.35rem;
+  font-size: 0.925rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.site-shell .btn-primary:hover {
+  background: var(--ember);
+  color: white;
+}
+
+.site-shell .btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--ghost-border);
+  background: var(--ghost-bg);
+  color: var(--ink);
+  padding: 0.85rem 1.35rem;
+  font-size: 0.925rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.site-shell .btn-ghost:hover {
+  border-color: var(--ghost-border-hover);
+  background: var(--ghost-bg-hover);
+}
+
+.site-shell .rise {
+  animation: site-rise 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.site-shell .rise-delay {
+  animation: site-rise 900ms cubic-bezier(0.16, 1, 0.3, 1) 110ms both;
+}
+
+.site-shell .rise-delay-2 {
+  animation: site-rise 980ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both;
+}
+
+.site-shell .float-y {
+  animation: site-float-y 6.5s ease-in-out infinite;
+}
+
+.site-shell .scrub {
+  animation: site-scrub 8s ease-in-out infinite;
+}
+
+@keyframes site-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes site-float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes site-scrub {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(36%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-shell .rise,
+  .site-shell .rise-delay,
+  .site-shell .rise-delay-2,
+  .site-shell .float-y,
+  .site-shell .scrub {
+    animation: none !important;
+  }
+}

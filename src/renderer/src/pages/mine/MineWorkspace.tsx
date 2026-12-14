@@ -6,6 +6,8 @@ import { RevealInFolderButton } from '@renderer/components/RevealInFolderButton'
 import { Switch } from '@renderer/pages/mine/creator-controls'
 import { SelectMenu } from '@renderer/components/SelectMenu'
 import { youtubeVideoId } from '@renderer/data/thumbnail-design'
+import { appPath } from '@renderer/lib/app-paths'
+import { isWebSurface } from '@renderer/lib/platform'
 import { formatStamp, parseStamp } from '@renderer/lib/time'
 import { CutBatchAccordion, rankedNuggets, type MineResultView } from '@renderer/pages/mine/MineResults'
 import { PreviewBar } from '@renderer/pages/mine/PreviewBar'
@@ -13,7 +15,8 @@ import { AccountError } from '@renderer/services/account-api'
 import { ensureLocalClip, listLocalBatches, persistCutBatch, prepareLocalClip, removeLocalClip, type LocalCutBatch } from '@renderer/services/cut-library'
 import { listCuts, readCut, removeClip, removeCut, startCut, startCutFile, type CutJob } from '@renderer/services/cuts-api'
 import { desktopNotify } from '@renderer/services/desktop-notify'
-import { chooseLocalVideos } from '@renderer/services/import-videos'
+import { durationFromElement, chooseLocalVideos } from '@renderer/services/import-videos'
+import { inspectVideoLink } from '@renderer/services/link-inspect'
 import { batchFolderPath } from '@renderer/services/reveal-in-folder'
 import { exportTranscriptPdf } from '@renderer/services/transcript-pdf'
 import { useAccountStore } from '@renderer/stores/account-store'
@@ -29,6 +32,8 @@ import {
   type Nugget,
 } from '@renderer/stores/mine-store'
 
+const web = isWebSurface()
+
 function rememberNuggets(job: CutJob, local?: LocalCutBatch | null): void {
   useMineStore.setState({ nuggets: rankedNuggets(job, local) })
 }
@@ -43,6 +48,8 @@ function scannedLabel(ms: number): string {
 export function MineWorkspace(): ReactElement {
   const navigate = useNavigate()
   const urlRef = useRef<HTMLInputElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const uploadBlobRef = useRef<File | null>(null)
   const source = useMineStore((state) => state.source)
   const sourceMode = useMineStore((state) => state.sourceMode)
   const category = useMineStore((state) => state.category)
@@ -133,16 +140,18 @@ export function MineWorkspace(): ReactElement {
 
   useEffect(() => {
     if (!previewId) return
-    const desktop = window.clipora
-    if (!desktop) return
     const url = linkDraft.trim()
     if (useMineStore.getState().inspection?.id === previewId) return
     const timer = window.setTimeout(() => {
-      void desktop.media.inspectUrl({ url }).then((result) => {
-        if (!result.ok || useMineStore.getState().linkDraft.trim() !== url) return
-        setInspection(result.data)
-        setPlayerOpen(true)
-      })
+      setScanning(true)
+      void inspectVideoLink(url)
+        .then((data) => {
+          if (useMineStore.getState().linkDraft.trim() !== url) return
+          setInspection(data)
+          setPlayerOpen(true)
+        })
+        .catch(() => undefined)
+        .finally(() => setScanning(false))
     }, 400)
     return () => window.clearTimeout(timer)
   }, [linkDraft, previewId, setInspection])
@@ -163,7 +172,7 @@ export function MineWorkspace(): ReactElement {
             rememberNuggets(job, current[job.id])
             return current
           })
-          if (window.clipora?.media.saveRemote) {
+          if (!web && window.clipora?.media.saveRemote) {
             setLocalBatches((current) => {
               if (current[job.id]) return current
               void persistCutBatch(job)
@@ -181,35 +190,12 @@ export function MineWorkspace(): ReactElement {
     return () => window.clearInterval(timer)
   }, [activeJob?.id, activeJob?.status, token])
 
-  async function scan(): Promise<void> {
-    const desktop = window.clipora
-    if (!desktop) {
-      setNotice('Scan a link from the Clipora desktop window.')
-      return
-    }
-    if (!linkDraft.trim()) {
-      setFieldError('Paste a video link to begin.')
-      urlRef.current?.focus()
-      return
-    }
-    setFieldError(null)
-    setScanning(true)
-    setNotice(null)
-    try {
-      const result = await desktop.media.inspectUrl({ url: linkDraft.trim() })
-      if (!result.ok) {
-        setInspection(null)
-        setNotice(result.error.message)
-        return
-      }
-      setInspection(result.data)
-    } finally {
-      setScanning(false)
-    }
-  }
-
   async function choose(): Promise<void> {
     if (startingRef.current) return
+    if (web) {
+      fileInputRef.current?.click()
+      return
+    }
     if (!window.clipora) {
       setNotice('Choose the video from the Clipora desktop window.')
       return
@@ -235,7 +221,39 @@ export function MineWorkspace(): ReactElement {
     }
   }
 
+  async function onBrowserFile(fileList: FileList | null): Promise<void> {
+    const file = fileList?.[0]
+    if (!file) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const url = URL.createObjectURL(file)
+      const durationMs = await durationFromElement(url)
+      if (!durationMs || durationMs < 1_000) {
+        URL.revokeObjectURL(url)
+        setNotice('That file could not be read as a video.')
+        return
+      }
+      uploadBlobRef.current = file
+      rememberSource({
+        id: `upload-${Date.now()}`,
+        name: file.name,
+        path: file.name,
+        url,
+        durationMs,
+        peaks: null,
+      })
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'The video could not be opened.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function clearContentSource(): void {
+    if (source?.url?.startsWith('blob:')) URL.revokeObjectURL(source.url)
+    uploadBlobRef.current = null
+    if (fileInputRef.current) fileInputRef.current.value = ''
     clearSource()
     setFieldError(null)
     setPlayerOpen(true)
@@ -256,7 +274,7 @@ export function MineWorkspace(): ReactElement {
       if (!token) {
         setFieldError(null)
         setNotice('Sign in to start a cut. The credit comes from your account.')
-        navigate('/account?return=/')
+        navigate(`${appPath('/account')}?return=${encodeURIComponent(appPath('/'))}`)
         return
       }
       startingRef.current = true
@@ -269,21 +287,31 @@ export function MineWorkspace(): ReactElement {
       })
       try {
         void desktopNotify('Preparing clips', 'Clipora is uploading this recording for clipping.')
-        if (!window.clipora?.media.prepareCutUpload) {
-          throw new Error('Restart Clipora to cut local files. The upload helper is not loaded yet.')
-        }
-        const prepared = await window.clipora.media.prepareCutUpload({ path: source.path })
-        if (!prepared.ok) throw new Error(prepared.error.message)
-        if (prepared.data.converted) {
-          flushSync(() => {
-            setUploadPhase('preparing')
-            setNotice('Converted to MP4. Uploading so the cut can run…')
+        let blob: Blob
+        let fileName: string
+        if (web) {
+          const upload = uploadBlobRef.current
+          if (!upload) throw new Error('Choose a video file before starting the cut.')
+          blob = upload
+          fileName = upload.name
+        } else {
+          if (!window.clipora?.media.prepareCutUpload) {
+            throw new Error('Restart Clipora to cut local files. The upload helper is not loaded yet.')
+          }
+          const prepared = await window.clipora.media.prepareCutUpload({ path: source.path })
+          if (!prepared.ok) throw new Error(prepared.error.message)
+          if (prepared.data.converted) {
+            flushSync(() => {
+              setUploadPhase('preparing')
+              setNotice('Converted to MP4. Uploading so the cut can run…')
+            })
+          }
+          blob = await fetch(prepared.data.url).then(async (response) => {
+            if (!response.ok) throw new Error('This recording could not be read from this Mac.')
+            return response.blob()
           })
+          fileName = prepared.data.name
         }
-        const blob = await fetch(prepared.data.url).then(async (response) => {
-          if (!response.ok) throw new Error('This recording could not be read from this Mac.')
-          return response.blob()
-        })
         flushSync(() => {
           setUploadPhase('uploading')
           setUploadPercent(0)
@@ -291,7 +319,7 @@ export function MineWorkspace(): ReactElement {
         })
         const job = await startCutFile({
           file: blob,
-          fileName: prepared.data.name,
+          fileName,
           sourceName: source.name,
           category,
           durationMs: source.durationMs,
@@ -324,7 +352,7 @@ export function MineWorkspace(): ReactElement {
       } catch (cause) {
         if (cause instanceof AccountError && cause.status === 401) {
           setNotice('Sign in to start a cut. The credit comes from your account.')
-          navigate('/account?return=/')
+          navigate(`${appPath('/account')}?return=${encodeURIComponent(appPath('/'))}`)
         } else {
           setNotice(cause instanceof Error ? cause.message : 'The local cut could not be started.')
         }
@@ -344,7 +372,7 @@ export function MineWorkspace(): ReactElement {
     if (!token) {
       setFieldError(null)
       setNotice('Sign in to start a cut. The credit comes from your account.')
-      navigate('/account?return=/')
+      navigate(`${appPath('/account')}?return=${encodeURIComponent(appPath('/'))}`)
       return
     }
     startingRef.current = true
@@ -386,6 +414,10 @@ export function MineWorkspace(): ReactElement {
   }
 
   async function openNugget(nugget: Nugget, intent: 'studio' | 'quotes' = 'studio', preferred: 'quote' | 'summary' = 'quote'): Promise<void> {
+    if (web) {
+      setNotice('Studio lives in Clipora Desktop. Download the Mac or Windows app to edit this cut on a timeline.')
+      return
+    }
     if (openingKey) return
     const key = `${nugget.id}:${intent}`
     const openingLabel = intent === 'quotes' ? 'Opening Quotes in Studio…' : 'Opening Studio…'
@@ -474,6 +506,10 @@ export function MineWorkspace(): ReactElement {
   }
 
   async function saveBatch(job: CutJob): Promise<void> {
+    if (web) {
+      setNotice('Saving batches to disk needs Clipora Desktop.')
+      return
+    }
     setSavingId(job.id)
     setNotice(null)
     try {
@@ -543,12 +579,21 @@ export function MineWorkspace(): ReactElement {
         <h1 className="text-3xl font-semibold tracking-tight">Start the cut</h1>
         <p className="mt-2 text-sm text-[#8b93a7]">
           {sourceMode === 'file'
-            ? 'Choose a video on this Mac. Clipora uploads it, cuts it, and brings the finished pieces back here.'
+            ? web
+              ? 'Choose a video on this device. Clipora uploads it, cuts it, and brings the finished pieces back here.'
+              : 'Choose a video on this Mac. Clipora uploads it, cuts it, and brings the finished pieces back here.'
             : 'Paste a video link. Clipora cuts it and brings the finished pieces back here.'}
         </p>
       </header>
 
       <form noValidate className="mt-6 rounded-2xl border border-white/8 bg-[#101624] p-5" onSubmit={(event) => void onMine(event)}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="video/*,.mp4,.mov,.mkv,.webm,.m4v"
+          className="hidden"
+          onChange={(event) => void onBrowserFile(event.target.files)}
+        />
         <div className="mb-4 flex justify-center">
           <div className="flex rounded-full bg-[#0c1220] p-1 text-xs font-semibold">
             <button
@@ -610,7 +655,7 @@ export function MineWorkspace(): ReactElement {
                         ? 'Starting…'
                         : busy
                           ? 'Opening…'
-                          : (source?.name ?? 'Choose a video on this Mac')}
+                          : (source?.name ?? (web ? 'Choose a video on this device' : 'Choose a video on this Mac'))}
                 </button>
                 {hasContentSource ? (
                   <button
@@ -729,6 +774,8 @@ export function MineWorkspace(): ReactElement {
                 <span>Scanned: {scannedLabel(inspection.durationMs)}</span>
                 <span>YouTube Transcript Analysis</span>
               </span>
+            ) : web ? (
+              'Paste a link or choose a local file to start a cut.'
             ) : (
               'Scan a link to read its length and captions, or choose a local file.'
             )}
@@ -826,10 +873,10 @@ export function MineWorkspace(): ReactElement {
           resultView={resultView}
           onView={setResultView}
           mediaUrl={sourceMode === 'file' ? source?.url ?? null : null}
-          onOpen={(nugget) => void openNugget(nugget, 'studio')}
-          onQuote={(nugget, source) => void openNugget(nugget, 'quotes', source)}
+          onOpen={web ? undefined : (nugget) => void openNugget(nugget, 'studio')}
+          onQuote={web ? undefined : (nugget, quoteSource) => void openNugget(nugget, 'quotes', quoteSource)}
           onDeleteClip={(nugget) => setPendingDelete(nugget)}
-          onSaveBatch={(job) => void saveBatch(job)}
+          onSaveBatch={web ? undefined : (job) => void saveBatch(job)}
           onExportPdf={(job) => void exportPdf(job)}
           onRemove={(job) => {
             void removeCut(job.id)
@@ -864,7 +911,7 @@ export function MineWorkspace(): ReactElement {
           >
             <h2 id="delete-clip-title" className="text-base font-semibold text-white">Delete this clip?</h2>
             <p className="mt-3 text-sm leading-6 text-[#c5ccda]">
-              Are you sure you want to delete “{pendingDelete.title}”? This removes it completely from Clipora and from this Mac. You can’t undo this.
+              Are you sure you want to delete “{pendingDelete.title}”? This removes it completely from Clipora{web ? '' : ' and from this Mac'}. You can’t undo this.
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button

@@ -14,7 +14,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { appHome, appPath } from '@renderer/lib/app-paths'
 import { cn } from '@renderer/lib/utils'
+import { isWebSurface } from '@renderer/lib/platform'
 import { AppToasts } from '@renderer/components/AppToasts'
 import { TabBack } from '@renderer/components/TabBack'
 import { accountOrigin, accountRequest } from '@renderer/services/account-api'
@@ -22,22 +24,36 @@ import { useAccountStore } from '@renderer/stores/account-store'
 import { useMineStore } from '@renderer/stores/mine-store'
 import { useToastStore } from '@renderer/stores/toast-store'
 
+const web = isWebSurface()
+
 const links = [
-  { to: '/', label: 'Home', icon: House, end: true },
-  { to: '/account', label: 'Profile', icon: UserRound, end: false },
-  { to: '/subscription', label: 'Subscription', icon: CreditCard, end: false },
-  { to: '/settings', label: 'Settings', icon: Settings, end: false },
-  { to: '/studio', label: 'Studio', icon: Clapperboard, end: true },
-  { to: '/projects', label: 'Projects', icon: FolderOpen, end: true },
+  { to: appPath('/'), label: 'Home', icon: House, end: true },
+  { to: appPath('/account'), label: 'Profile', icon: UserRound, end: false },
+  { to: appPath('/subscription'), label: 'Subscription', icon: CreditCard, end: false },
+  { to: appPath('/settings'), label: 'Settings', icon: Settings, end: false },
+  ...(web
+    ? []
+    : [
+        { to: '/studio', label: 'Studio', icon: Clapperboard, end: true },
+        { to: '/projects', label: 'Projects', icon: FolderOpen, end: true },
+      ]),
 ]
 
-const tourSteps = [
-  'Paste a YouTube link, or switch to Local file and choose a video on this Mac.',
-  'Pick the kind of talk. Auto-Detect keeps the clip names as parts.',
-  'Set the shortest and longest nugget. The menus are the lengths you can mine.',
-  'Choose how many nuggets to pull from the full length.',
-  'Mine. A local file opens in Studio. A link is scanned for length and captions, and is not downloaded.',
-]
+const tourSteps = web
+  ? [
+      'Paste a YouTube link, or switch to Local file and choose a video from this device.',
+      'Pick the kind of talk. Auto-Detect keeps the clip names as parts.',
+      'Set the shortest and longest nugget. The menus are the lengths you can mine.',
+      'Choose how many nuggets to pull from the full length.',
+      'Mine. Finished clips land in Active and History. Open Clipora Desktop when you want Studio.',
+    ]
+  : [
+      'Paste a YouTube link, or switch to Local file and choose a video on this Mac.',
+      'Pick the kind of talk. Auto-Detect keeps the clip names as parts.',
+      'Set the shortest and longest nugget. The menus are the lengths you can mine.',
+      'Choose how many nuggets to pull from the full length.',
+      'Mine. A local file opens in Studio. A link is scanned for length and captions, and is not downloaded.',
+    ]
 
 function savedLabel(ms: number): string {
   const hours = Math.floor(ms / 3_600_000)
@@ -60,7 +76,11 @@ export function MineShell(): ReactElement {
   const setProfile = useAccountStore((state) => state.setProfile)
   const accountBalance = profile?.creditBalance
   const balance = token && accountBalance != null ? accountBalance : credits
-  const balanceLabel = token ? `${balance} account credits` : `${balance} credits on this Mac`
+  const balanceLabel = token
+    ? `${balance} account credits`
+    : web
+      ? `${balance} credits in this browser`
+      : `${balance} credits on this Mac`
   const planName = !token ? 'Sign in' : profile?.planName || (profile?.plan && profile.plan !== 'none' ? profile.plan.slice(0, 1).toUpperCase() + profile.plan.slice(1) : 'No plan')
   const [supportConnected, setSupportConnected] = useState(false)
   const apiBase = useAccountStore((state) => state.apiBase)
@@ -98,6 +118,7 @@ export function MineShell(): ReactElement {
   }, [token, profile?.id, setProfile])
 
   useEffect(() => {
+    if (web) return
     const desktop = window.clipora
     if (!desktop?.app.onToast) return
     return desktop.app.onToast((payload) => {
@@ -126,8 +147,8 @@ export function MineShell(): ReactElement {
 
   return (
     <div className="flex h-full bg-[#070b16] text-[#f4f6fb]">
-      <aside className="flex w-[228px] shrink-0 flex-col border-r border-white/6 bg-[#090d18] pt-12">
-        <button type="button" className="flex items-center gap-2 px-4 pb-5 text-left" onClick={() => navigate('/')}>
+      <aside className={cn('flex w-[228px] shrink-0 flex-col border-r border-white/6 bg-[#090d18]', web ? 'pt-6' : 'pt-12')}>
+        <button type="button" className="flex items-center gap-2 px-4 pb-5 text-left" onClick={() => navigate(appHome())}>
           <span className="grid size-7 place-items-center rounded-lg bg-primary text-sm font-black text-white">C</span>
           <span className="text-sm font-semibold tracking-wide">Clipora</span>
         </button>
@@ -169,7 +190,7 @@ export function MineShell(): ReactElement {
               {token ? (
                 <span className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white">{planName}</span>
               ) : (
-                <button type="button" className="cursor-pointer rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white" onClick={() => navigate('/account')}>
+                <button type="button" className="cursor-pointer rounded bg-primary px-1.5 py-0.5 text-[10px] font-bold text-white" onClick={() => navigate(web ? '/signin' : appPath('/account'))}>
                   Sign in
                 </button>
               )}
@@ -178,7 +199,7 @@ export function MineShell(): ReactElement {
             <button
               type="button"
               className="mt-3 h-8 w-full rounded-lg border border-white/10 text-xs text-white hover:bg-white/6"
-              onClick={() => navigate('/account?section=subscription')}
+              onClick={() => navigate(`${appPath('/account')}?section=subscription`)}
             >
               Manage Plan
             </button>
@@ -188,12 +209,12 @@ export function MineShell(): ReactElement {
             className="flex cursor-pointer items-center gap-2 px-2 text-sm text-[#9aa3b8] hover:text-white"
             onClick={() => {
               if (!token) {
-                navigate('/account')
+                navigate(web ? '/signin' : appPath('/account'))
                 return
               }
               useAccountStore.getState().signOut()
               logout()
-              navigate('/account')
+              navigate(web ? '/signin' : appPath('/account'))
             }}
           >
             {token ? <LogOut className="size-4" /> : <LogIn className="size-4" />}
@@ -202,8 +223,8 @@ export function MineShell(): ReactElement {
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="drag-region flex h-14 shrink-0 items-center justify-between border-b border-white/6 px-6">
-          <div className="no-drag flex min-w-0 items-center gap-4 pl-16">
+        <header className={cn('flex h-14 shrink-0 items-center justify-between border-b border-white/6 px-6', !web && 'drag-region')}>
+          <div className={cn('flex min-w-0 items-center gap-4', !web && 'no-drag pl-16')}>
             <TabBack />
             <p className="truncate text-[11px] tracking-[0.16em] text-[#8b93a7]">
             <Clock className="mr-2 inline size-3.5 text-primary" />
@@ -211,12 +232,12 @@ export function MineShell(): ReactElement {
             <span className="ml-3 font-semibold text-white">{savedLabel(timeSavedMs)}</span>
           </p>
           </div>
-          <div className="no-drag flex items-center gap-2">
+          <div className={cn('flex items-center gap-2', !web && 'no-drag')}>
             {token || balance < 15 ? (
               <button
                 type="button"
                 className="h-8 rounded-full border border-primary/50 bg-primary/15 px-3 text-xs font-medium text-white transition duration-200 hover:bg-primary/25"
-                onClick={() => navigate('/account?section=credits')}
+                onClick={() => navigate(`${appPath('/account')}?section=credits`)}
               >
                 Top up
               </button>
@@ -225,7 +246,7 @@ export function MineShell(): ReactElement {
               type="button"
               className="h-8 rounded-full border border-white/10 px-3 text-xs text-[#d5dbea] hover:bg-white/6"
               onClick={() => {
-                navigate('/')
+                navigate(appHome())
                 startTour()
               }}
             >
@@ -235,7 +256,7 @@ export function MineShell(): ReactElement {
               type="button"
               className="flex h-8 items-center gap-1 rounded-full bg-[#141b2c] px-3 text-sm font-semibold text-primary"
               aria-label={balanceLabel}
-              onClick={() => navigate('/account?section=credits')}
+              onClick={() => navigate(`${appPath('/account')}?section=credits`)}
             >
               <Coins className="size-3.5" />
               {balance}

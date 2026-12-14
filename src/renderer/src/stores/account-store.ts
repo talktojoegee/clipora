@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { isWebSurface } from '@renderer/lib/platform'
 import type { AccountUser } from '@renderer/services/account-api'
 
 const STORAGE = 'clipora-account'
@@ -21,8 +22,12 @@ interface AccountState extends PersistedAccount {
   signOut: () => void
 }
 
+function forcesProductionApi(): boolean {
+  return import.meta.env.PROD || isWebSurface()
+}
+
 function defaultApiBase(): string {
-  return import.meta.env.PROD ? PRODUCTION_API : LOCAL_API
+  return forcesProductionApi() ? PRODUCTION_API : LOCAL_API
 }
 
 function isLocalApi(url: string): boolean {
@@ -34,11 +39,11 @@ function isLocalApi(url: string): boolean {
   }
 }
 
-/** Packaged builds always use the live API; ignore leftover localhost from older installs. */
+/** Packaged desktop and all web builds use the live API; ignore leftover localhost. */
 function resolveApiBase(stored?: string): string {
   const fallback = defaultApiBase()
   if (!stored) return fallback
-  if (import.meta.env.PROD && isLocalApi(stored)) return PRODUCTION_API
+  if (forcesProductionApi() && isLocalApi(stored)) return PRODUCTION_API
   return stored
 }
 
@@ -78,7 +83,7 @@ export const useAccountStore = create<AccountState>((set, get) => ({
   ...load(),
   accountNotice: null,
   setApiBase: (apiBase) => {
-    const next = import.meta.env.PROD && isLocalApi(apiBase) ? PRODUCTION_API : apiBase
+    const next = forcesProductionApi() && isLocalApi(apiBase) ? PRODUCTION_API : apiBase
     set({ apiBase: next })
     persisted(snapshot(get()))
   },
@@ -103,3 +108,7 @@ export const useAccountStore = create<AccountState>((set, get) => ({
     }).catch(() => undefined)
   },
 }))
+
+if (forcesProductionApi() && isLocalApi(useAccountStore.getState().apiBase)) {
+  useAccountStore.getState().setApiBase(PRODUCTION_API)
+}

@@ -9,8 +9,11 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "dev:web": "vite --config vite.config.web.ts",
     "build": "electron-vite build",
+    "build:web": "vite build --config vite.config.web.ts",
     "preview": "electron-vite preview",
+    "preview:web": "vite preview --config vite.config.web.ts",
     "ffmpeg:ensure": "node scripts/ensure-ffmpeg.mjs",
     "postinstall": "node node_modules/electron/install.js && node scripts/patch-electron-app.mjs && node scripts/ensure-ffmpeg.mjs --current",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",

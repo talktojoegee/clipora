@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import type { Preferences } from '@shared/schemas/ipc'
 import { Switch } from '@renderer/pages/mine/creator-controls'
 import { MineCard } from '@renderer/pages/mine/MineShell'
+import { appPath } from '@renderer/lib/app-paths'
+import { isWebSurface } from '@renderer/lib/platform'
 import { desktopNotify } from '@renderer/services/desktop-notify'
 import { getDesktop, unwrap } from '@renderer/services/desktop'
 import { useAccountStore } from '@renderer/stores/account-store'
@@ -34,7 +36,84 @@ function RadioRow({
   )
 }
 
+function WebSettingsPage(): ReactElement {
+  const navigate = useNavigate()
+  const profile = useAccountStore((state) => state.profile)
+  const token = useAccountStore((state) => state.token)
+  const language = useMineStore((state) => state.language)
+  const clipCount = useMineStore((state) => state.clipCount)
+  const setLanguage = useMineStore((state) => state.setLanguage)
+  const setClipCount = useMineStore((state) => state.setClipCount)
+  const email = profile?.email ?? null
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-5 px-8 py-10 pb-16">
+      <div>
+        <h1 className="text-2xl font-semibold">Settings</h1>
+        <p className="mt-1 text-sm text-[#9aa3b8]">Account and cutting defaults for Clipora on the web. Studio, OBS, and local projects stay in the desktop app.</p>
+      </div>
+
+      <MineCard className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">Account Profile</h2>
+          <p className="mt-1 text-xs text-[#8b93a7]">Currently logged in user identity.</p>
+        </div>
+        {token && email ? (
+          <button
+            type="button"
+            className="inline-flex max-w-full items-center gap-2 rounded-full border border-primary/55 bg-primary/10 px-3 py-1.5 text-xs text-[#f6d7c8]"
+            onClick={() => navigate(appPath('/account'))}
+          >
+            <UserRound className="size-3.5 shrink-0" />
+            <span className="truncate">{email}</span>
+          </button>
+        ) : (
+          <button type="button" className="h-9 rounded-full border border-white/15 px-3 text-xs" onClick={() => navigate(appPath('/account'))}>
+            Sign in
+          </button>
+        )}
+      </MineCard>
+
+      <MineCard>
+        <h2 className="text-sm font-semibold">Cutting defaults</h2>
+        <p className="mt-1 text-xs text-[#8b93a7]">These apply the next time you open Home in this browser.</p>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <label className="text-xs text-[#9aa3b8]">
+            Language
+            <input
+              value={language}
+              className="mt-1.5 h-10 w-full rounded-xl border border-white/10 bg-[#0c1018] px-3 text-sm text-white outline-none focus:border-primary/70"
+              onChange={(event) => setLanguage(event.target.value)}
+              onBlur={() => setLanguage(language.trim() || 'English')}
+            />
+          </label>
+          <label className="text-xs text-[#9aa3b8]">
+            Default clip count
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={12}
+              value={clipCount}
+              className="mt-1.5 h-10 w-full rounded-xl border border-white/10 bg-[#0c1018] px-3 text-sm text-white outline-none focus:border-primary/70"
+              onChange={(event) => setClipCount(Math.min(12, Math.max(1, Number(event.target.value) || 1)))}
+            />
+          </label>
+        </div>
+        <p className="mt-4 text-xs leading-5 text-[#8b93a7]">
+          Captions on pulled clips are requested when you start a cut. Timeline editing and Studio captions are available in Clipora Desktop.
+        </p>
+      </MineCard>
+    </div>
+  )
+}
+
 export function MineSettingsPage(): ReactElement {
+  if (isWebSurface()) return <WebSettingsPage />
+  return <DesktopSettingsPage />
+}
+
+function DesktopSettingsPage(): ReactElement {
   const navigate = useNavigate()
   const profile = useAccountStore((state) => state.profile)
   const token = useAccountStore((state) => state.token)
@@ -158,13 +237,13 @@ export function MineSettingsPage(): ReactElement {
           <button
             type="button"
             className="inline-flex max-w-full items-center gap-2 rounded-full border border-primary/55 bg-primary/10 px-3 py-1.5 text-xs text-[#f6d7c8]"
-            onClick={() => navigate('/account')}
+            onClick={() => navigate(appPath('/account'))}
           >
             <UserRound className="size-3.5 shrink-0" />
             <span className="truncate">{email}</span>
           </button>
         ) : (
-          <button type="button" className="h-9 rounded-full border border-white/15 px-3 text-xs" onClick={() => navigate('/account')}>
+          <button type="button" className="h-9 rounded-full border border-white/15 px-3 text-xs" onClick={() => navigate(appPath('/account'))}>
             Sign in
           </button>
         )}

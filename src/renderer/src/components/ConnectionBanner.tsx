@@ -1,6 +1,7 @@
 import { Wifi, WifiOff } from 'lucide-react'
 import { useEffect, useState, type ReactElement, type TransitionEvent } from 'react'
 import { nextConnectionPhase, type ConnectionPhase } from '@renderer/data/connection-notice'
+import { isWebSurface } from '@renderer/lib/platform'
 import { cn } from '@renderer/lib/utils'
 
 const ONLINE_HOLD_MS = 2400
@@ -64,7 +65,13 @@ export function ConnectionBanner(): ReactElement | null {
           )}
         >
           {online ? <Wifi className="size-3.5 shrink-0" /> : <WifiOff className="size-3.5 shrink-0" />}
-          <span>{online ? "You're back online." : "You're offline. This Mac keeps your work."}</span>
+          <span>
+            {online
+              ? "You're back online."
+              : isWebSurface()
+                ? "You're offline. Cuts need a connection."
+                : "You're offline. This Mac keeps your work."}
+          </span>
         </div>
       </div>
     </div>

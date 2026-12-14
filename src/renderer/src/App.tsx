@@ -26,7 +26,6 @@ import { useTabHistory } from '@renderer/stores/tab-history'
 
 const maxAutoMineMs = 5 * 3_600_000 + 59 * 60_000
 
-
 interface BoundaryState {
   error: Error | null
 }
@@ -152,29 +151,29 @@ const router = createHashRouter([
   {
     element: <AppFrame />,
     children: [
-  {
-    path: '/',
-    element: <MineShell />,
-    children: [
-      { index: true, element: <MineWorkspace /> },
-      { path: 'creator', element: <CreatorPage /> },
-      { path: 'downloader', element: <DownloaderPage /> },
-      { path: 'account', element: <ProfilePage /> },
-      { path: 'subscription', element: <SubscriptionPage /> },
-      { path: 'tutorial', element: <TutorialPage /> },
-      { path: 'settings', element: <MineSettingsPage /> },
-      { path: 'obs', element: <ObsPage /> },
-    ],
-  },
-  { path: '/studio', element: <EditorPage /> },
-  { path: '/editor', element: <Navigate to="/studio" replace /> },
-  { path: '/projects', element: <ProjectsPage /> },
-  { path: '/runtime', element: <FoundationPage /> },
-  { path: '/mine', element: <Navigate to="/" replace /> },
-  { path: '/sermon', element: <Navigate to="/" replace /> },
-  { path: '/mine/sermon', element: <Navigate to="/" replace /> },
-  { path: '/mine/downloader', element: <Navigate to="/downloader" replace /> },
-  { path: '/mine/settings', element: <Navigate to="/settings" replace /> },
+      {
+        path: '/',
+        element: <MineShell />,
+        children: [
+          { index: true, element: <MineWorkspace /> },
+          { path: 'creator', element: <CreatorPage /> },
+          { path: 'downloader', element: <DownloaderPage /> },
+          { path: 'account', element: <ProfilePage /> },
+          { path: 'subscription', element: <SubscriptionPage /> },
+          { path: 'tutorial', element: <TutorialPage /> },
+          { path: 'settings', element: <MineSettingsPage /> },
+          { path: 'obs', element: <ObsPage /> },
+        ],
+      },
+      { path: '/studio', element: <EditorPage /> },
+      { path: '/editor', element: <Navigate to="/studio" replace /> },
+      { path: '/projects', element: <ProjectsPage /> },
+      { path: '/runtime', element: <FoundationPage /> },
+      { path: '/mine', element: <Navigate to="/" replace /> },
+      { path: '/sermon', element: <Navigate to="/" replace /> },
+      { path: '/mine/sermon', element: <Navigate to="/" replace /> },
+      { path: '/mine/downloader', element: <Navigate to="/downloader" replace /> },
+      { path: '/mine/settings', element: <Navigate to="/settings" replace /> },
     ],
   },
 ])

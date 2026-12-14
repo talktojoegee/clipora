@@ -73,7 +73,7 @@ export function MineResults({
   nuggets: Nugget[]
   sourceName: string
   mediaUrl: string | null
-  onOpen: (nugget: Nugget) => void
+  onOpen?: (nugget: Nugget) => void
   onPost?: (nugget: Nugget) => void
   onQuote?: (nugget: Nugget, source?: 'quote' | 'summary') => void
   onDeleteClip?: (nugget: Nugget) => void
@@ -141,7 +141,7 @@ export function MineResults({
                 nugget={nugget}
                 sourceName={sourceName}
                 mediaUrl={playbackUrl(nugget, mediaUrl, localBatch)}
-                onOpen={() => onOpen(nugget)}
+                onOpen={onOpen ? () => onOpen(nugget) : undefined}
                 onPost={onPost ? () => onPost(nugget) : undefined}
                 onQuote={onQuote ? () => onQuote(nugget, 'quote') : undefined}
                 onDelete={onDeleteClip ? () => onDeleteClip(nugget) : undefined}
@@ -188,11 +188,11 @@ export function CutBatchAccordion({
   resultView: MineResultView
   onView: (view: MineResultView) => void
   mediaUrl: string | null
-  onOpen: (nugget: Nugget) => void
+  onOpen?: (nugget: Nugget) => void
   onPost?: (nugget: Nugget) => void
   onQuote?: (nugget: Nugget, source?: 'quote' | 'summary') => void
   onDeleteClip?: (nugget: Nugget) => void
-  onSaveBatch: (job: CutJob) => void
+  onSaveBatch?: (job: CutJob) => void
   onExportPdf: (job: CutJob) => void
   onRemove: (job: CutJob) => void
   localBatches: Record<string, LocalCutBatch>
@@ -252,7 +252,7 @@ export function CutBatchAccordion({
                   onDeleteClip={onDeleteClip}
                   emptyNote={job.failureReason || (job.status === 'completed' ? 'No cuts in this batch.' : `${job.stepMessage} ${job.progress}%`)}
                   localBatch={local}
-                  onSaveBatch={job.status === 'completed' ? () => onSaveBatch(job) : undefined}
+                  onSaveBatch={job.status === 'completed' && onSaveBatch ? () => onSaveBatch(job) : undefined}
                   onExportPdf={job.status === 'completed' ? () => onExportPdf(job) : undefined}
                   saving={savingId === job.id}
                   exporting={exportingId === job.id}
@@ -291,7 +291,7 @@ function ClipCard({
   nugget: Nugget
   sourceName: string
   mediaUrl: string | null
-  onOpen: () => void
+  onOpen?: () => void
   onPost?: () => void
   onQuote?: () => void
   onDelete?: () => void
@@ -352,15 +352,17 @@ function ClipCard({
         {nugget.summary || `${formatClock(nugget.endMs - nugget.startMs)} cut from ${sourceName}, running ${formatStamp(nugget.startMs)} to ${formatStamp(nugget.endMs)}.`}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={openingAny}
-          className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 px-2 text-xs hover:border-primary/50 disabled:opacity-60"
-          onClick={onOpen}
-        >
-          {openingStudio ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Clapperboard className="size-3.5" />}
-          {openingStudio ? 'Opening…' : 'Studio'}
-        </button>
+        {onOpen ? (
+          <button
+            type="button"
+            disabled={openingAny}
+            className="inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 px-2 text-xs hover:border-primary/50 disabled:opacity-60"
+            onClick={onOpen}
+          >
+            {openingStudio ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Clapperboard className="size-3.5" />}
+            {openingStudio ? 'Opening…' : 'Studio'}
+          </button>
+        ) : null}
         {onPost ? (
           <button
             type="button"

@@ -78,23 +78,25 @@ export function PreviewBar({
     if (!youtubeId) return
     function onMessage(event: MessageEvent): void {
       if (event.origin !== YT_EMBED_ORIGIN && event.origin !== YT_EMBED_ALT_ORIGIN) return
-      let payload: { event?: string; info?: number | { currentTime?: number; playerState?: number } } | null = null
+      type YtPayload = { event?: string; info?: number | { currentTime?: number; playerState?: number } }
+      let payload: YtPayload | null = null
       try {
         payload =
           typeof event.data === 'string'
-            ? (JSON.parse(event.data) as typeof payload)
-            : (event.data as typeof payload)
+            ? (JSON.parse(event.data) as YtPayload)
+            : (event.data as YtPayload)
       } catch {
         return
       }
       if (!payload || typeof payload !== 'object') return
-      if (payload.event === 'onReady') {
+      const message = payload
+      if (message.event === 'onReady') {
         setReady(true)
         listenToYouTube(frameRef.current)
       }
-      if (payload.event === 'initialDelivery' || payload.event === 'onReady') setReady(true)
-      if (payload.event === 'infoDelivery') {
-        const info = payload.info
+      if (message.event === 'initialDelivery' || message.event === 'onReady') setReady(true)
+      if (message.event === 'infoDelivery') {
+        const info = message.info
         if (typeof info === 'number') setPosition(Math.round(info * 1000))
         else if (info && typeof info === 'object') {
           if (typeof info.currentTime === 'number') setPosition(Math.round(info.currentTime * 1000))
@@ -104,9 +106,9 @@ export function PreviewBar({
           }
         }
       }
-      if (payload.event === 'onStateChange') {
-        if (payload.info === 1) setPlaying(true)
-        if (payload.info === 2 || payload.info === 0) setPlaying(false)
+      if (message.event === 'onStateChange') {
+        if (message.info === 1) setPlaying(true)
+        if (message.info === 2 || message.info === 0) setPlaying(false)
       }
     }
     window.addEventListener('message', onMessage)

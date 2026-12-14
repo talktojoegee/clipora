@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { appPath } from '@renderer/lib/app-paths'
 import { MineCard } from '@renderer/pages/mine/MineShell'
 import {
   accountRequest,
@@ -89,7 +90,7 @@ export function SubscriptionPage(): ReactElement {
 
   async function subscribe(planId: string): Promise<void> {
     if (!token) {
-      navigate('/account?return=/subscription')
+      navigate(`${appPath('/account')}?return=${encodeURIComponent(appPath('/subscription'))}`)
       return
     }
     setBusyId(planId)
@@ -124,7 +125,7 @@ export function SubscriptionPage(): ReactElement {
 
   async function topUp(packId: string): Promise<void> {
     if (!token) {
-      navigate('/account?return=/subscription')
+      navigate(`${appPath('/account')}?return=${encodeURIComponent(appPath('/subscription'))}`)
       return
     }
     setBusyId(packId)

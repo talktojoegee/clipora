@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useCloseOnOutside } from '@renderer/components/use-close-on-outside'
+import { appHome } from '@renderer/lib/app-paths'
 import {
   accountRequest,
   type AccountPlan,
@@ -19,7 +20,7 @@ function naira(cents: number): string {
   return `₦${(cents / 100).toLocaleString('en-NG', { minimumFractionDigits: digits, maximumFractionDigits: 2 })}`
 }
 
-const field = 'h-12 w-full rounded-2xl border border-white/10 bg-[#0c1018] px-4 text-sm outline-none transition duration-200 placeholder:text-[#8b93a7] focus:border-primary/70 focus:ring-2 focus:ring-primary/25'
+const field = 'h-12 w-full rounded-2xl border border-white/10 bg-[#0c1018] px-4 text-sm text-white caret-white outline-none transition duration-200 placeholder:text-[#8b93a7] focus:border-primary/70 focus:ring-2 focus:ring-primary/25'
 
 export function AuthPanel(): ReactElement {
   const navigate = useNavigate()
@@ -222,6 +223,7 @@ export function AuthPanel(): ReactElement {
       setSession(session.token, session.user, session.refreshToken)
       const back = params.get('return')
       if (back && back.startsWith('/') && !back.startsWith('//') && !back.includes('://')) navigate(back)
+      else navigate(appHome(), { replace: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The account request failed.')
     } finally {

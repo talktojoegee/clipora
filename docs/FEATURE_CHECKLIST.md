@@ -21,3 +21,5 @@
 - [ ] Accounts licensing API for activation keys, release signing
 
 Screens today: Home (`#/`), Content Creator (`#/creator`), Downloader, Subscription, Tutorial, Settings, OBS (`#/obs`), Studio (`#/studio`), projects (`#/projects`), runtime diagnostics (`#/runtime`). Export screens are not built. Before an import, Studio shows the sample portrait. After Import videos in the desktop window, the preview and the timeline use that file for the current session. Save keeps media copies, timeline, captions, text, uploads, gallery, and playhead in the project folder; opening the project from Projects restores that setup. OBS shows Connected only after the local WebSocket server accepts the session.
+
+Web (`plaform/web-v2`, `npm run dev:web` / `build:web`): Home, Profile, Subscription, Settings (account + cut defaults), Tutorial. No Studio, Projects, OBS, Creator, or Downloader. See `docs/WEB.md`.
