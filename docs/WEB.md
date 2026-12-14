@@ -33,8 +33,9 @@ Account API: web always uses `https://api.clipora.ng` (not `127.0.0.1:4000`).
 
 ## Hostinger
 
-Ship `dist/web` to **`app.clipora.ng`** as a subdomain of `clipora.ng` (`public_html/app`), same layout as `admin` / `api`.
+Ship `dist/web` to apex **`https://clipora.ng`** (landing + Sign in + workspace). Account API stays **`https://api.clipora.ng`**.
 
-- Do **not** deploy to apex `clipora.ng` (that is marketing `@clipora/www`).
-- Do **not** create a separate addon website or seed WordPress/headless content.
+- Replace only SPA files at `public_html` root (`index.html`, `assets/`, `logo.png`, `.htaccess`).
+- Do **not** run a full-site archive deploy that would wipe `admin/` or `api/`.
+- Do **not** seed WordPress/headless content.
 - CORS already allows `*.clipora.ng` on the API.

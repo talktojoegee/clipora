@@ -1,7 +1,8 @@
-# Hostinger / Apache: SPA fallback for the Clipora web app (hash routes still work without this).
+# Clipora web SPA on apex — leave admin/ and api/ document trees alone.
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
+  RewriteRule ^(admin|api)(/|$) - [L]
   RewriteRule ^index\.html$ - [L]
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
