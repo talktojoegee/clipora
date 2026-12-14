@@ -1,6 +1,13 @@
 {
-  "domain": "app.clipora.ng",
+  "domain": "clipora.ng",
   "username": "u304646986",
-  "type": "static",
-  "path": "dist/web"
+  "order_id": 1010381072,
+  "apps": {
+    "web": {
+      "domain": "app.clipora.ng",
+      "path": "dist/web",
+      "type": "static",
+      "note": "Subdomain under clipora.ng (public_html/app) — same pattern as admin/api. Do not deploy to apex clipora.ng (marketing www) or wipe admin/api."
+    }
+  }
 }

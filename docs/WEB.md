@@ -30,3 +30,11 @@ npm run preview:web
 Surface flag: `VITE_CLIPORA_SURFACE=web` (set in `vite.config.web.ts`).
 
 Account API: web always uses `https://api.clipora.ng` (not `127.0.0.1:4000`).
+
+## Hostinger
+
+Ship `dist/web` to **`app.clipora.ng`** as a subdomain of `clipora.ng` (`public_html/app`), same layout as `admin` / `api`.
+
+- Do **not** deploy to apex `clipora.ng` (that is marketing `@clipora/www`).
+- Do **not** create a separate addon website or seed WordPress/headless content.
+- CORS already allows `*.clipora.ng` on the API.
